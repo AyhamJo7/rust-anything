@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `docs/how-it-works.md` and the skill say that batches are not available for C, PHP, C#,
+  PowerShell and Swift, as `bridge --batch` does (#926, #1020 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
