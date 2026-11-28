@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `fuzz` says `No fresh cases` and suggests a larger `--cases` or another `--seed` when every case
+  it generated is already in the recording, instead of printing `0/0 fresh cases match`, which
+  reads like a pass when nothing was tested (#995, #1000 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
