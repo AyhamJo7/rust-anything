@@ -1055,10 +1055,10 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 node_args: &strings("node_args"),
                 sandbox,
             };
-            let device = args["device"].as_str();
+            let device = opt_string(args, "device")?;
             let mut out = serde_json::to_value(match profile {
                 Profile::Host => harness::record(&opts)?,
-                Profile::Android => harness::record_android(&opts, device)?,
+                Profile::Android => harness::record_android(&opts, device.as_deref())?,
             })?;
             if let Some(c) = captured {
                 out["from_tests"] = c;
@@ -1143,11 +1143,15 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                     }
                     harness::diff(&opts)?
                 }
-                Profile::Android => harness::diff_android(
-                    &opts,
-                    args["device"].as_str(),
-                    args["jni_libs"].as_str().map(Path::new),
-                )?,
+                Profile::Android => {
+                    let device = opt_string(args, "device")?;
+                    let jni_libs = opt_string(args, "jni_libs")?;
+                    harness::diff_android(
+                        &opts,
+                        device.as_deref(),
+                        jni_libs.as_deref().map(Path::new),
+                    )?
+                }
             };
             if redact {
                 crate::mismatch::redact_diff(&mut d);
@@ -1229,12 +1233,14 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let root = path("root")?;
             let count = opt_usize(args, "count")?.unwrap_or(200);
             let rounds = opt_usize(args, "rounds")?;
+            let agent = opt_string(args, "agent")?;
+            let function = opt_string(args, "function")?;
             serde_json::to_value(crate::go::go(&crate::go::Options {
                 root: &root,
                 command: &command,
                 lang,
-                agent: args["agent"].as_str().filter(|a| !a.trim().is_empty()),
-                function: args["function"].as_str(),
+                agent: agent.as_deref().filter(|a| !a.trim().is_empty()),
+                function: function.as_deref(),
                 count,
                 rounds,
             })?)?
@@ -2174,6 +2180,39 @@ mod tests {
         assert!(call("app_record", &json!({ "repo": ".", "fresh": "data" })).is_err());
         assert!(call("app_record", &json!({ "repo": ".", "args": [42] })).is_err());
         assert!(call("app_record", &json!({ "repo": ".", "args": "db.json" })).is_err());
+    }
+
+    #[test]
+    fn a_string_argument_of_the_wrong_type_is_refused_by_go_record_and_diff() {
+        let dir = std::env::temp_dir().join(format!("ra-mcp-strings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("app.py"), "print(1)\n").unwrap();
+        // `go` used to run without an `agent` or `function` it was given as a number, and
+        // write a crate under `rust/`.
+        for (key, value) in [("agent", json!(5)), ("function", json!(7))] {
+            let args = json!({ "root": dir, "command": ["python3", "app.py"], key: value });
+            let err = call("go", &args).unwrap_err();
+            assert!(
+                format!("{err:#}").contains(&format!("`{key}` must be a string")),
+                "go with {key}={value}: {err:#}"
+            );
+        }
+        assert!(!dir.join("rust").exists());
+        // `record` and `diff` read `device` (and `diff` `jni_libs`) on the android profile.
+        for (tool, key) in [
+            ("record", "device"),
+            ("diff", "device"),
+            ("diff", "jni_libs"),
+        ] {
+            let args = json!({ "crate": dir, "profile": "android", key: 5 });
+            let err = call(tool, &args).unwrap_err();
+            assert!(
+                format!("{err:#}").contains(&format!("`{key}` must be a string")),
+                "{tool} with {key}=5: {err:#}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
