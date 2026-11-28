@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The skill's list of MCP tools names `fuzz`, `map`, `log` and `package`, and a test keeps it equal
+  to what `rust-anything mcp` serves (#925, #1017 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
