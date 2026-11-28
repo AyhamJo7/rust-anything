@@ -108,11 +108,20 @@ pub fn shadow(crate_dir: &Path, out: Option<&Path>) -> Result<ShadowOutcome> {
         if path.exists() {
             bail!("{} exists; remove it first or pass --out", path.display());
         }
-        std::fs::create_dir_all(path.parent().context("output path has no folder")?)?;
+        let dir = path.parent().context("output path has no folder")?;
+        std::fs::create_dir_all(dir)?;
+        // `build` puts the extension in `<crate>/ruby`; the shadow may be written anywhere, so say
+        // where it is from the shadow's own folder (just its name when they are the same folder).
+        let extension = crate_dir
+            .canonical()?
+            .join("ruby")
+            .join(format!("{}_native", manifest.lib_name()));
+        let native = relative(&dir.canonical()?, &extension);
+        let native = native.strip_prefix("./").unwrap_or(&native);
         std::fs::write(
             &path,
             with_kill_switch(
-                &crate::codegen_ruby::shadow(&manifest),
+                &crate::codegen_ruby::shadow(&manifest, native),
                 &manifest.crate_name,
             ),
         )?;

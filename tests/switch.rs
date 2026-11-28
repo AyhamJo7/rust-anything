@@ -144,6 +144,63 @@ fn python_callers_get_rust_until_disabled() {
 }
 
 #[test]
+fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
+    if !common::have("ruby") {
+        return;
+    }
+    let root = scratch("ruby-shadow-out", "ruby");
+    let crate_dir = bridged(&root, "lib/textkit/nums.rb", "nums-rs", &[]);
+    // `build` puts the extension in `<crate>/ruby`; a plain Ruby file stands in for it.
+    let ruby_dir = crate_dir.join("ruby");
+    std::fs::create_dir_all(&ruby_dir).unwrap();
+    std::fs::write(
+        ruby_dir.join("nums_rs_native.rb"),
+        "module RustAnythingNativeNumsRs\n  def self.method_missing(_name, *_args)\n    4\n  end\n\n  \
+         def self.respond_to_missing?(*)\n    true\n  end\nend\n",
+    )
+    .unwrap();
+    let original = root.join("lib/textkit/nums.rb");
+    let load = |shadow: &Path| {
+        let mut cmd = Command::new("ruby");
+        cmd.args([
+            "-e",
+            "require ARGV[0]; require ARGV[1]; puts Textkit::Nums.page_count(10, 3)",
+        ])
+        .arg(&original)
+        .arg(shadow)
+        .env_remove("RUST_ANYTHING_MODE");
+        run(&mut cmd)
+    };
+
+    let native_line = |shadow: &Path| {
+        std::fs::read_to_string(shadow)
+            .unwrap()
+            .lines()
+            .find(|l| l.starts_with("require_relative"))
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // The default place, next to the extension: the name alone, as before.
+    let default = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    assert_eq!(
+        native_line(&default.path),
+        "require_relative \"nums_rs_native\""
+    );
+    assert_eq!(load(&default.path), "4");
+
+    // Anywhere else: where the extension is, from the shadow's own folder.
+    let elsewhere = root.join("elsewhere/nums_shadow.rb");
+    let out = rust_anything::shadow::shadow(&crate_dir, Some(&elsewhere)).unwrap();
+    assert_eq!(
+        native_line(&out.path),
+        "require_relative \"../rust/nums-rs/ruby/nums_rs_native\""
+    );
+    assert_eq!(load(&out.path), "4");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn typescript_callers_get_rust_until_disabled() {
     if !common::have("node") {
         return;
