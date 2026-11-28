@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `record --inputs` says that a function kept in the original (`bridge --keep`) stays there and is
+  not recorded, names the classes of a unit that has any instead of printing `(exports: )`, and
+  lists the ported classes when a `"class"` is misspelled (#981, #1011 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
