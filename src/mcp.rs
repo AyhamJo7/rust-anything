@@ -851,11 +851,11 @@ fn opt_string_list(args: &Value, key: &str) -> Result<Option<Vec<String>>> {
             .map(|v| {
                 v.as_str()
                     .map(ToString::to_string)
-                    .ok_or_else(|| anyhow::anyhow!("{key} must be an array of strings"))
+                    .ok_or_else(|| anyhow::anyhow!("`{key}` must be an array of strings"))
             })
             .collect::<Result<Vec<_>>>()
             .map(Some),
-        Some(_) => anyhow::bail!("{key} must be an array of strings"),
+        Some(_) => anyhow::bail!("`{key}` must be an array of strings"),
     }
 }
 
@@ -1006,6 +1006,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             // Read before the test capture below, which runs the test command and writes files.
             let module = opt_path("module")?;
             let resolve_from = opt_path("resolve_from")?;
+            let node_args = strings("node_args")?;
             let test_command = strings("test_command")?;
             anyhow::ensure!(
                 !sandbox || test_command.is_empty(),
@@ -1046,7 +1047,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 inputs: inputs.as_deref(),
                 module: module.as_deref(),
                 resolve_from: resolve_from.as_deref(),
-                node_args: &strings("node_args")?,
+                node_args: &node_args,
                 sandbox,
             };
             let device = args["device"].as_str();
@@ -1512,6 +1513,39 @@ mod tests {
             assert_eq!(s["code"], "invalid_arguments", "{s}");
             assert_eq!(s["retryable"], false, "{s}");
         }
+    }
+
+    #[test]
+    fn a_list_that_is_not_an_array_of_strings_is_classified_as_invalid_arguments() {
+        for keep in [json!("add"), json!(["add", 5])] {
+            let response = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": "bridge",
+                            "arguments": { "root": ".", "unit": "x.py", "keep": keep } } }))
+            .unwrap();
+            let s = &response["result"]["structuredContent"];
+            assert_eq!(s["code"], "invalid_arguments", "{s}");
+            assert_eq!(s["retryable"], false, "{s}");
+            assert_eq!(s["message"], "`keep` must be an array of strings", "{s}");
+        }
+    }
+
+    #[test]
+    fn record_reads_node_args_before_it_runs_the_test_command() {
+        // A bad `node_args` is refused while the arguments are read, before the test capture,
+        // which runs the test command and writes files, and before the manifest is saved.
+        let dir = std::env::temp_dir().join(format!("ra-mcp-node-args-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("ran");
+        let args = json!({ "crate": dir, "node_args": "bad",
+                           "test_command": ["touch", marker.display().to_string()] });
+        let err = call("record", &args).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("`node_args` must be an array of strings"),
+            "{err:#}"
+        );
+        assert!(!marker.exists(), "the test command ran before the refusal");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2186,7 +2220,7 @@ mod tests {
             let args = json!({ "root": dir, "unit": "x.py", key: value });
             let err = call(tool, &args).unwrap_err();
             assert!(
-                format!("{err:#}").contains(&format!("{key} must be an array of strings")),
+                format!("{err:#}").contains(&format!("`{key}` must be an array of strings")),
                 "{tool} with {key}={value}: {err:#}"
             );
         }
