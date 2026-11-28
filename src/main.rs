@@ -1566,15 +1566,20 @@ fn run() -> Result<ExitCode> {
             if json {
                 say!("{}", serde_json::to_string_pretty(&on)?);
             } else {
-                say!(
-                    "On: {} {} in Rust",
-                    on.functions.join(", "),
-                    if on.functions.len() == 1 {
-                        "runs"
-                    } else {
-                        "run"
-                    }
-                );
+                if on.files.is_empty() {
+                    // As `disable` says for a unit that was not on: nothing was written.
+                    say!("{} was already on; nothing changed", on.crate_name);
+                } else {
+                    say!(
+                        "On: {} {} in Rust",
+                        on.functions.join(", "),
+                        if on.functions.len() == 1 {
+                            "runs"
+                        } else {
+                            "run"
+                        }
+                    );
+                }
                 for f in &on.files {
                     say!("  {}", f.display());
                 }
