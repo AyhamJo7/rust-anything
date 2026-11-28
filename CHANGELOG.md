@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `enable` says `<crate> was already on; nothing changed` when it writes no file, and `log` shows
+  `switched on (it was already on)` for that run, instead of `On: ...` and a second `switched on`
+  that never happened (#994, #1002 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
