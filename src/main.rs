@@ -537,8 +537,9 @@ enum Cmd {
 #[derive(Subcommand)]
 #[allow(clippy::large_enum_variant)]
 enum AppCmd {
-    /// Run the original CLI on cases (its own examples, `--inputs`, semantic traps), twice
-    /// each, and store them as trycmd files in `<repo>/rust/app-cases/`.
+    /// Run the original CLI or server on cases (its own examples, `--inputs`, semantic traps),
+    /// twice each, and store them in `<repo>/rust/app-cases/`: trycmd files for a CLI, HTTP
+    /// cases in `http/` for a server.
     /// `rust-anything app record . -- python3 cli.py`
     Record {
         /// Repository root.
@@ -731,9 +732,11 @@ enum AppCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Scaffold `<repo>/rust/app`, the Rust binary that owns the CLI's entry point: a clap parser
-    /// for the recorded commands and flags, every command running the original until a unit is
-    /// wired. Builds it and replays the cases (100% passed, 100% fallback).
+    /// Scaffold `<repo>/rust/app`, the Rust entry point for a CLI, server or library. A CLI gets
+    /// a clap parser for the recorded commands and flags, every command running the original
+    /// until a unit is wired; a server gets an axum app that starts the original and proxies
+    /// every route no unit answers; a library gets a crate re-exporting each wired unit's port.
+    /// Builds it and replays the cases (100% passed, 100% fallback).
     FrontDoor {
         /// Repository root.
         #[arg(default_value = ".")]
