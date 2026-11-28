@@ -1171,7 +1171,7 @@ pub fn rust_checks(crate_dir: &Path, target_dir: &Path) -> Vec<Check> {
     let (ok, out, fix) = match crate::process::output(&mut clippy, crate::process::BUILD) {
         Ok(o) => (
             o.status.success(),
-            last_lines(&String::from_utf8_lossy(&o.stderr), 15),
+            clippy_detail(&String::from_utf8_lossy(&o.stderr), 15),
             None,
         ),
         Err(e) => (false, format!("{e:#}"), spawn_fix(&e)),
@@ -1308,6 +1308,22 @@ fn unsafe_blocks(src: &Path) -> (Vec<String>, usize) {
 fn last_lines(text: &str, n: usize) -> String {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// What to show of a failed `cargo clippy`: at most `n` lines from the first `error` block (the
+/// first `warning` when there is no error). Clippy prints the error and its `--> file:line` first
+/// and the build summary and manifest warnings last, so the tail alone often lacks the one line
+/// that says what is wrong and where. Output with neither falls back to its last `n` lines.
+fn clippy_detail(stderr: &str, n: usize) -> String {
+    let lines: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with("error"))
+        .or_else(|| lines.iter().position(|l| l.starts_with("warning")));
+    match start {
+        Some(i) => lines[i..lines.len().min(i + n)].join("\n"),
+        None => last_lines(stderr, n),
+    }
 }
 
 /// Strips string and char literals and comments from a line of Rust source code so keyword
@@ -1811,6 +1827,44 @@ mod tests {
         assert!(!reads.passed, "{reads:?}");
         assert!(reads.detail.contains("src/port.rs:1"), "{}", reads.detail);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_clippy_detail_starts_at_the_error_not_at_the_build_summary() {
+        // Clippy prints the error first and the summary and manifest warnings last; the last 15
+        // lines of this are all of the second kind.
+        let mut stderr = String::from(
+            "    Checking math-rs v0.1.0 (/x)\n\
+             error: function `helper` is never used\n\
+             \x20 --> src/port.rs:10:4\n\
+             \x20  |\n\
+             10 | fn helper() -> u8 {\n\
+             \x20  |    ^^^^^^\n\
+             \x20  |\n\
+             \x20  = note: `-D dead-code` implied by `-D warnings`\n\n\
+             error: could not compile `math-rs` (lib) due to 1 previous error\n",
+        );
+        for i in 0..12 {
+            stderr.push_str(&format!("warning: unused manifest key: package.extra{i}\n"));
+        }
+        let (clippy_detail, last_lines) = (super::clippy_detail, super::last_lines);
+        let detail = clippy_detail(&stderr, 15);
+        assert!(
+            detail.starts_with("error: function `helper` is never used\n"),
+            "{detail}"
+        );
+        assert!(detail.contains("src/port.rs:10"), "{detail}");
+        assert!(detail.lines().count() <= 15, "{detail}");
+        assert!(
+            !last_lines(&stderr, 15).contains("src/port.rs:10"),
+            "the tail alone loses the location"
+        );
+
+        // No error: the first warning. Neither: the last lines, as before.
+        let warned = "    Checking x v0.1.0\nwarning: unused variable: `a`\n --> src/lib.rs:1:1\n";
+        assert!(clippy_detail(warned, 15).starts_with("warning: unused variable"));
+        let plain = "line one\nline two\nline three\n";
+        assert_eq!(clippy_detail(plain, 2), "line two\nline three");
     }
 
     #[test]
