@@ -409,7 +409,8 @@ pub fn original_version(manifest: &Manifest) -> Option<String> {
             loop {
                 let pkg = dir.join("package.json");
                 if let Ok(text) = std::fs::read_to_string(&pkg)
-                    && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+                    && let Ok(value) =
+                        serde_json::from_str::<serde_json::Value>(crate::lang::without_bom(&text))
                     && let Some(v) = value["version"].as_str()
                 {
                     return Some(v.to_string());

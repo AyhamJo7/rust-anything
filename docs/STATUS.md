@@ -73,8 +73,8 @@ Details of every run: [real-world.md](real-world.md) (TS/JS) and
 ## Which command covers which language
 
 The tables above say how far each part has been proven. This one says what each language can be
-asked for today, so a reader does not have to open the code to find out that `enable` is TS/JS and
-Python only, or that `profile` has no C entry point. `yes` means the command does its job for that
+asked for today, so a reader does not have to open the code to find out that `enable` covers only
+TS/JS, Python and PowerShell, or that `profile` has no C entry point. `yes` means the command does its job for that
 language; `part` means it works with a restriction named in the row; `no` means it refuses and
 prints what to use instead.
 

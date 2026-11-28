@@ -1161,7 +1161,7 @@ fn app_names(repo: &Path, run: &[String], explicit: Option<&str>) -> Vec<String>
         add(&stem(word));
     }
     if let Ok(text) = std::fs::read_to_string(repo.join("package.json"))
-        && let Ok(pkg) = serde_json::from_str::<Value>(&text)
+        && let Ok(pkg) = serde_json::from_str::<Value>(crate::lang::without_bom(&text))
     {
         match &pkg["bin"] {
             Value::String(_) => add(pkg["name"].as_str().unwrap_or_default()),
