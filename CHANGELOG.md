@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `analyze --whole-app` reads a `composer.json` `bin` written as a string (`"bin": "bin/demo"`)
+  as one CLI entry point, as it does the array form; the app used to be planned as a library
+  (#942, #964 by @AyhamJo7).
 - `analyze` reads a `package.json` that starts with a UTF-8 byte order mark, as npm does, instead
   of failing on it (#944, #954 by @m3lonxd).
 - `app wire` and `app lift` keep the helper modules of `rust/app/src/units/mod.rs`: a
