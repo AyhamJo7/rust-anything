@@ -144,6 +144,87 @@ fn python_callers_get_rust_until_disabled() {
 }
 
 #[test]
+fn the_python_shadow_reports_the_keyword_arguments_of_a_mismatching_call() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = scratch("shadow-kwargs", "go-fuzzy");
+    let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
+    let package = crate_dir.join("python/dedupe_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    // A port that answers differently from the original, so every call is a mismatch.
+    std::fs::write(
+        package.join("__init__.py"),
+        "def dedupe(names, limit):\n    return [[\"from rust\"]]\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import dedupe_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  s.dedupe(['ab', 'ac'], limit=1)\n\
+                  s.dedupe(['ab', 'ac'], 1)\n\
+                  print(json.dumps(seen))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    let reports = reports.as_array().unwrap();
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    // Called with a keyword: the report shows it, so the call can be replayed.
+    assert_eq!(reports[0]["args"], serde_json::json!([["ab", "ac"]]));
+    assert_eq!(reports[0]["kwargs"], serde_json::json!({ "limit": 1 }));
+    // Called by position: no `kwargs` key at all.
+    assert_eq!(reports[1]["args"], serde_json::json!([["ab", "ac"], 1]));
+    assert!(reports[1].get("kwargs").is_none(), "{:?}", reports[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_python_shadow_reports_keyword_arguments_of_methods_and_constructors_too() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = scratch("shadow-kwargs-class", "python");
+    let crate_dir = bridged(&root, "src/textkit/stack.py", "stack-rs", &[]);
+    let package = crate_dir.join("python/stack_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    // A port that refuses a capacity of 10 and answers `push` differently.
+    std::fs::write(
+        package.join("__init__.py"),
+        "class Stack:\n    def __init__(self, capacity=8):\n        if capacity > 5:\n            \
+         raise ValueError('too big')\n\n    def push(self, item):\n        return 99\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import stack_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  s.Stack(capacity=10)\n\
+                  s.Stack(capacity=3).push(item='x')\n\
+                  print(json.dumps(seen))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    let reports = reports.as_array().unwrap();
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    assert_eq!(reports[0]["fn"], "Stack constructor");
+    assert_eq!(reports[0]["kwargs"], serde_json::json!({ "capacity": 10 }));
+    assert_eq!(reports[1]["fn"], "Stack.push");
+    assert_eq!(reports[1]["kwargs"], serde_json::json!({ "item": "x" }));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn typescript_callers_get_rust_until_disabled() {
     if !common::have("node") {
         return;
