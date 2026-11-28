@@ -779,6 +779,17 @@ fn tool_schemas() -> Value {
     ])
 }
 
+/// `lang`: `None` when omitted or null, an error naming the argument for a value that is not a
+/// language (so it is an `invalid_arguments` failure like the other wrong-type arguments).
+fn lang_arg(args: &Value) -> Result<Option<crate::lang::Lang>> {
+    match args.get("lang") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => serde_json::from_value(v.clone())
+            .map(Some)
+            .map_err(|e| anyhow::anyhow!("`lang` must be a language name, not {v}: {e}")),
+    }
+}
+
 /// `bridge`'s `kind`: `None` (the plan's choice) when omitted or null, an error for any other
 /// value than `"napi"` or `"wasm"`, so a mistyped argument never bridges with a different kind.
 fn kind_arg(args: &Value) -> Result<Option<bridge::Kind>> {
@@ -786,7 +797,7 @@ fn kind_arg(args: &Value) -> Result<Option<bridge::Kind>> {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s == "napi" => Some(bridge::Kind::Napi),
         Some(Value::String(s)) if s == "wasm" => Some(bridge::Kind::Wasm),
-        Some(other) => anyhow::bail!("`kind` is \"napi\" or \"wasm\", not {other}"),
+        Some(other) => anyhow::bail!("`kind` must be \"napi\" or \"wasm\", not {other}"),
     })
 }
 
@@ -803,7 +814,7 @@ fn profile_arg(args: &Value) -> Result<Profile> {
         None | Some(Value::Null) => Profile::Host,
         Some(Value::String(s)) if s == "host" => Profile::Host,
         Some(Value::String(s)) if s == "android" => Profile::Android,
-        Some(other) => anyhow::bail!("`profile` is \"host\" or \"android\", not {other}"),
+        Some(other) => anyhow::bail!("`profile` must be \"host\" or \"android\", not {other}"),
     })
 }
 
@@ -814,7 +825,7 @@ fn keep_arg(args: &Value) -> Result<Option<crate::fuzz::Keep>> {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s == "mismatches" => Some(crate::fuzz::Keep::Mismatches),
         Some(Value::String(s)) if s == "all" => Some(crate::fuzz::Keep::All),
-        Some(other) => anyhow::bail!("`keep` is \"mismatches\" or \"all\", not {other}"),
+        Some(other) => anyhow::bail!("`keep` must be \"mismatches\" or \"all\", not {other}"),
     })
 }
 
@@ -825,7 +836,9 @@ fn allocator_arg(args: &Value) -> Result<bridge::Allocator> {
         None | Some(Value::Null) => bridge::Allocator::default(),
         Some(Value::String(s)) if s == "mimalloc" => bridge::Allocator::Mimalloc,
         Some(Value::String(s)) if s == "rusty_alloc" => bridge::Allocator::RustyAlloc,
-        Some(other) => anyhow::bail!("`allocator` is \"mimalloc\" or \"rusty_alloc\", not {other}"),
+        Some(other) => {
+            anyhow::bail!("`allocator` must be \"mimalloc\" or \"rusty_alloc\", not {other}")
+        }
     })
 }
 
@@ -838,7 +851,9 @@ fn end_state_arg(args: &Value) -> Result<Option<bridge::EndState>> {
         Some(Value::String(s)) if s == "bindings" => Some(bridge::EndState::Bindings),
         Some(Value::String(s)) if s == "scaffold" => Some(bridge::EndState::Scaffold),
         Some(other) => {
-            anyhow::bail!("`end_state` is \"replace\", \"bindings\" or \"scaffold\", not {other}")
+            anyhow::bail!(
+                "`end_state` must be \"replace\", \"bindings\" or \"scaffold\", not {other}"
+            )
         }
     })
 }
@@ -941,9 +956,15 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         match args.get("timeout") {
             None | Some(Value::Null) => Ok(None),
             Some(v) => {
-                let secs = v
-                    .as_u64()
-                    .ok_or_else(|| anyhow::anyhow!("--timeout must be at least 1 second"))?;
+                // A whole number, or the refusal of one below 1 that `check_timeout` words; a
+                // string or a fraction is the wrong type, not "too small".
+                let secs = match v.as_u64() {
+                    Some(secs) => secs,
+                    None if v.as_i64().is_some() => {
+                        anyhow::bail!("--timeout must be at least 1 second")
+                    }
+                    None => anyhow::bail!("`timeout` must be a whole number of seconds, not {v}"),
+                };
                 app::check_timeout(Some(secs))?;
                 Ok(Some(secs))
             }
@@ -952,12 +973,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
     Ok(match name {
         "analyze" => {
             let root = path("root")?;
-            let lang = match args.get("lang") {
-                Some(v) if !v.is_null() => {
-                    Some(serde_json::from_value(v.clone()).context("`lang`")?)
-                }
-                _ => None,
-            };
+            let lang = lang_arg(args)?;
             let whole_app = opt_bool(args, "whole_app")?.unwrap_or(false);
             let mut report = analyze::analyze_opts(&root, lang)?;
             if whole_app {
@@ -1075,12 +1091,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "profile" => {
             let command = strings("command")?;
             anyhow::ensure!(!command.is_empty(), "missing `command`");
-            let lang = match args.get("lang") {
-                Some(v) if !v.is_null() => {
-                    Some(serde_json::from_value(v.clone()).context("`lang`")?)
-                }
-                _ => None,
-            };
+            let lang = lang_arg(args)?;
             serde_json::to_value(crate::profile::profile(&path("root")?, &command, lang)?)?
         }
         "build" => {
@@ -1219,12 +1230,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "go" => {
             let command = strings("command")?;
             anyhow::ensure!(!command.is_empty(), "missing `command`");
-            let lang = match args.get("lang") {
-                Some(v) if !v.is_null() => {
-                    Some(serde_json::from_value(v.clone()).context("`lang`")?)
-                }
-                _ => None,
-            };
+            let lang = lang_arg(args)?;
             let root = path("root")?;
             let count = opt_usize(args, "count")?.unwrap_or(200);
             let rounds = opt_usize(args, "rounds")?;
@@ -1519,6 +1525,55 @@ mod tests {
             assert_eq!(s["code"], "invalid_arguments", "{s}");
             assert_eq!(s["retryable"], false, "{s}");
         }
+    }
+
+    #[test]
+    fn a_bad_enum_value_lang_or_timeout_is_classified_as_invalid_arguments() {
+        let dir = std::env::temp_dir().join(format!("ra-mcp-codes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bridge = |extra: Value| {
+            let mut arguments = json!({ "root": dir, "unit": "mathx.py" });
+            arguments
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            ("bridge", arguments)
+        };
+        let cases = [
+            bridge(json!({ "kind": "napy" })),
+            bridge(json!({ "allocator": "jemalloc" })),
+            bridge(json!({ "end_state": "done" })),
+            ("record", json!({ "crate": dir, "profile": "gpu" })),
+            ("analyze", json!({ "root": dir, "lang": "rust" })),
+            (
+                "profile",
+                json!({ "root": dir, "command": ["x"], "lang": "rust" }),
+            ),
+            (
+                "go",
+                json!({ "root": dir, "command": ["x"], "lang": "rust" }),
+            ),
+            ("app_replay", json!({ "repo": dir, "timeout": "30" })),
+            ("app_replay", json!({ "repo": dir, "timeout": 2.5 })),
+        ];
+        let mut wrong = Vec::new();
+        for (tool, arguments) in cases {
+            let response = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": tool, "arguments": arguments } }))
+            .unwrap();
+            let s = &response["result"]["structuredContent"];
+            // A string or a fraction is the wrong type, not "at least 1 second".
+            let message = s["message"].as_str().unwrap_or_default();
+            if s["code"] != "invalid_arguments"
+                || s["retryable"] != false
+                || message.contains("--timeout")
+            {
+                wrong.push(format!("{tool} {arguments}: {s}"));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
