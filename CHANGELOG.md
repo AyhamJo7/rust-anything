@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
+  they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
+  directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
 - Tamil (`ta`) translation: `docs/README_TA.md`, localized how-it-works graphics
   (`docs/assets/how-it-works/ta-dark.svg`, `docs/assets/how-it-works/ta-light.svg`),
   `docs/translations.md` entry, and full website locale (`website/lib/locales.ts`,
