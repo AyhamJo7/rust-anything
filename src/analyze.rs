@@ -353,9 +353,6 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
         crate::lang::c::use_typedefs(root);
     }
     for unit in &mut report.units {
-        if matches!(unit.status, Status::Keep | Status::Blocked) {
-            continue;
-        }
         let (mut exports, mut bridgeable) = (0, 0);
         let mut foreign = Vec::new();
         for file in &unit.files {
@@ -390,6 +387,10 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
             .count();
         unit.exports = exports;
         unit.bridgeable = bridgeable;
+        // A unit that stays in the original keeps its status, but its exports are still there.
+        if matches!(unit.status, Status::Keep | Status::Blocked) {
+            continue;
+        }
         if exports > 0 && bridgeable == 0 {
             unit.status = Status::Caution;
             unit.notes.insert(
