@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `analyze` words the dynamic regex and dynamic code risks for every language: the guidance, the
+  risk title and the note on a blocked unit no longer say "JS syntax", "keep this in JS" or
+  `new Function` for a Ruby, Python or PHP unit (#996, #1014 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
