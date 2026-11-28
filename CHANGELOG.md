@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The MCP `go` tool refuses an `agent` or `function` that is not a string, and `record` and `diff`
+  a `device` or `jni_libs` that is not, naming the argument: a number used to be dropped, so `go`
+  profiled the workload and wrote a crate anyway (#937, #972 by @AyhamJo7).
 - Tamil (`ta`) translation: `docs/README_TA.md`, localized how-it-works graphics
   (`docs/assets/how-it-works/ta-dark.svg`, `docs/assets/how-it-works/ta-light.svg`),
   `docs/translations.md` entry, and full website locale (`website/lib/locales.ts`,
