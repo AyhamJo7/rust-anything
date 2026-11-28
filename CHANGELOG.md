@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The MCP tools answer a bad `kind`, `profile`, `keep`, `allocator`, `end_state` or `lang`, and a
+  `timeout` that is not a whole number, with the code `invalid_arguments` instead of `failed`; a
+  string or fractional `timeout` no longer says `--timeout must be at least 1 second` (#938, #988
+  by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
