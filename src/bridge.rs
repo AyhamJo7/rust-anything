@@ -1363,7 +1363,7 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
         Bridge::Pyo3 => Kind::Pyo3,
         Bridge::CAbi => Kind::CAbi,
         Bridge::Cgo
-        | Bridge::Fiddle
+        | Bridge::Magnus
         | Bridge::Jni
         | Bridge::PhpFfi
         | Bridge::DotnetFfi

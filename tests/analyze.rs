@@ -1411,3 +1411,35 @@ fn swift_packages_are_detected_with_their_targets_risks_and_packages() {
         Some("itertools")
     );
 }
+
+#[test]
+fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
+    let root = scratch(
+        "ruby-bridge-label",
+        &[
+            (
+                "tiny.gemspec",
+                "Gem::Specification.new { |s| s.name = 'tiny' }\n",
+            ),
+            (
+                "lib/tiny/calc.rb",
+                "module Tiny\n  def self.add(a, b)\n    a + b\n  end\nend\n",
+            ),
+        ],
+    );
+    let report = analyze(&root).unwrap();
+    let ruby = report
+        .units
+        .iter()
+        .find(|u| u.files.iter().any(|f| f == "lib/tiny/calc.rb"))
+        .unwrap_or_else(|| panic!("{:?}", report.units));
+    assert_eq!(ruby.bridge, Bridge::Magnus);
+    assert_eq!(Bridge::Magnus.label(), "magnus");
+    let plan = rust_anything::report::markdown(&report, "plan");
+    assert!(plan.contains("| magnus |"), "{plan}");
+    assert!(!plan.contains("Fiddle"), "{plan}");
+    // `--json` readers keyed on the old value keep working.
+    let json = serde_json::to_value(ruby).unwrap();
+    assert_eq!(json["bridge"], "fiddle", "{json}");
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -1,4 +1,4 @@
-//! Ruby: the Fiddle wrapper (the original module functions over the Rust library), and the
+//! Ruby: the magnus extension wrapper (the original module functions over the Rust library), and the
 //! driver that calls them by name for record, diff and bench.
 
 use crate::MIN_RUST;

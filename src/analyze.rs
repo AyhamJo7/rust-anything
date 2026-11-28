@@ -57,8 +57,10 @@ pub enum Bridge {
     CAbi,
     /// Go through cgo over a C ABI.
     Cgo,
-    /// Ruby through Fiddle over a C ABI.
-    Fiddle,
+    /// Ruby through a magnus native extension. `--json` keeps the value `fiddle`, which the
+    /// bridge was called before it generated magnus crates, so readers of it keep working.
+    #[serde(rename = "fiddle")]
+    Magnus,
     Jni,
     /// PHP through its FFI extension over a C ABI.
     PhpFfi,
@@ -78,7 +80,7 @@ impl Bridge {
             Self::Pyo3 => "PyO3",
             Self::CAbi => "C ABI",
             Self::Cgo => "cgo",
-            Self::Fiddle => "Fiddle (C ABI)",
+            Self::Magnus => "magnus",
             Self::Jni => "JNI",
             Self::PhpFfi => "PHP FFI (C ABI)",
             Self::DotnetFfi => "P/Invoke (C ABI)",
@@ -94,7 +96,7 @@ impl Bridge {
             Lang::Python => Self::Pyo3,
             Lang::C => Self::CAbi,
             Lang::Go => Self::Cgo,
-            Lang::Ruby => Self::Fiddle,
+            Lang::Ruby => Self::Magnus,
             Lang::Java | Lang::Kotlin => Self::Jni,
             Lang::Php => Self::PhpFfi,
             Lang::Csharp => Self::DotnetFfi,
