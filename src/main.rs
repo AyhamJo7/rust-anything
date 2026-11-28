@@ -810,18 +810,29 @@ enum AppCmd {
 /// `3 distinct differences in 41 cases:` and a line per difference, most cases first.
 /// `cases` is the number of distinct failing cases: one case can differ in two ways, so it
 /// cannot be summed from the groups.
-fn say_groups(groups: &[rust_anything::mismatch::Group], cases: usize) {
+fn group_lines(groups: &[rust_anything::mismatch::Group], cases: usize) -> Vec<String> {
     if groups.is_empty() {
-        return;
+        return Vec::new();
     }
-    say!(
+    let mut lines = vec![format!(
         "{} in {}:",
         counted(groups.len(), "distinct difference"),
         counted(cases, "case")
-    );
+    )];
     for g in groups {
-        say!("  {:>4}  {}  {}", g.cases, g.id, g.label());
+        lines.push(format!("  {:>4}  {}  {}", g.cases, g.id, g.label()));
     }
+    lines
+}
+
+fn say_groups(groups: &[rust_anything::mismatch::Group], cases: usize) {
+    for line in group_lines(groups, cases) {
+        say!("{line}");
+    }
+}
+
+fn diff_group_lines(d: &harness::DiffOutcome) -> Vec<String> {
+    group_lines(&d.groups, d.failed)
 }
 
 fn say_replay(replay: &app::ReplayOutcome) {
@@ -1272,7 +1283,9 @@ fn run() -> Result<ExitCode> {
                 if !d.missing.is_empty() {
                     say!("Missing exports: {}", d.missing.join(", "));
                 }
-                say_groups(&d.groups, d.mismatches.len());
+                for line in diff_group_lines(&d) {
+                    say!("{line}");
+                }
                 for m in &d.mismatches {
                     if m.get("case").is_some() {
                         say!(
@@ -2327,8 +2340,73 @@ fn absolute(arg: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::recorded_summary;
+    use super::{diff_group_lines, group_lines, recorded_summary};
+    use rust_anything::harness::DiffOutcome;
+    use rust_anything::mismatch::Group;
+    use serde_json::json;
     use std::path::Path;
+
+    fn sample_group(id: &str, function: &str, cases: usize) -> Group {
+        Group {
+            id: id.into(),
+            function: Some(function.into()),
+            channel: "return vs throw".into(),
+            path: None,
+            kind: "type".into(),
+            cases,
+            example: json!({}),
+        }
+    }
+
+    #[test]
+    fn diff_groups_count_total_failed_cases_not_truncated_mismatches() {
+        let truncated = DiffOutcome {
+            total: 131,
+            passed: 0,
+            failed: 131,
+            mismatches: vec![json!({}); 20],
+            groups: vec![
+                sample_group("72647cf4", "rangeOf", 63),
+                sample_group("2eaeba62", "words", 34),
+                sample_group("1f1ef7ce", "count", 34),
+            ],
+            ..Default::default()
+        };
+        let lines = diff_group_lines(&truncated);
+        assert_eq!(lines[0], "3 distinct differences in 131 cases:");
+        assert_eq!(lines.len(), 4);
+
+        let within_limit = DiffOutcome {
+            total: 5,
+            passed: 0,
+            failed: 5,
+            mismatches: vec![json!({}); 5],
+            groups: vec![
+                sample_group("72647cf4", "rangeOf", 3),
+                sample_group("2eaeba62", "words", 2),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            diff_group_lines(&within_limit)[0],
+            "2 distinct differences in 5 cases:"
+        );
+
+        let singular = DiffOutcome {
+            total: 1,
+            passed: 0,
+            failed: 1,
+            mismatches: vec![json!({})],
+            groups: vec![sample_group("1f1ef7ce", "count", 1)],
+            ..Default::default()
+        };
+        assert_eq!(
+            diff_group_lines(&singular)[0],
+            "1 distinct difference in 1 case:"
+        );
+
+        assert!(group_lines(&[], 0).is_empty());
+    }
 
     #[test]
     fn the_record_summary_counts_traps_like_every_other_count() {

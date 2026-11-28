@@ -1674,6 +1674,7 @@ fn report(
     unowned_ms: f64,
     total_ms: f64,
 ) -> Report {
+    let total_ms = if total_ms > 0.0 { total_ms } else { 0.0 };
     let analysis = crate::analyze::analyze_lang(root, lang).ok();
     let unit_of = |file: &str| -> Option<(String, bool)> {
         let a = analysis.as_ref()?;
@@ -1857,7 +1858,7 @@ fn report(
         language: lang,
         command: command.to_vec(),
         total_ms,
-        repo_pct: if total_ms > 0.0 {
+        repo_pct: if total_ms > 0.0 && repo_self > 0.0 {
             (100.0 * repo_self / total_ms).min(100.0)
         } else {
             0.0
@@ -3741,6 +3742,73 @@ mod tests {
                 .into_iter()
                 .filter(|v| *v != "_")
                 .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn repo_pct_is_never_negative_zero() {
+        let root = Path::new("/nonexistent-rust-anything-repo-pct");
+        let cmd = vec!["node".into(), "-e".into(), "1".into()];
+
+        let check_zero = |r: &Report, expected_ms: &str| {
+            assert_eq!(r.repo_pct, 0.0);
+            assert!(r.repo_pct.is_sign_positive(), "repo_pct was {}", r.repo_pct);
+            assert!(r.total_ms.is_sign_positive(), "total_ms was {}", r.total_ms);
+            let json = serde_json::to_string(r).unwrap();
+            assert!(json.contains("\"repo_pct\":0.0"), "{json}");
+            assert!(!json.contains("-0.0"), "{json}");
+            let md = markdown(r);
+            assert!(
+                md.contains(&format!(
+                    "{expected_ms} ms in all; 0% of it in the repository's own code."
+                )),
+                "{md}"
+            );
+            assert!(!md.contains("-0%"), "{md}");
+        };
+
+        // Empty repo frames: `.sum::<f64>()` starts from `-0.0`.
+        check_zero(&report(root, Lang::Ts, &cmd, HashMap::new(), 0.0, 6.0), "6");
+
+        // Non-repo runtime frames only.
+        let mut non_repo = HashMap::new();
+        non_repo.insert(
+            ("/external/runtime.js".into(), "run".into(), 100),
+            Acc {
+                self_ms: 6.0,
+                total_ms: 6.0,
+                ..Default::default()
+            },
+        );
+        check_zero(&report(root, Lang::Ts, &cmd, non_repo, 0.0, 6.0), "6");
+
+        // Negative or `-0.0` `self_ms` on a repo frame must also clamp to `+0.0`.
+        let with_self = |self_ms| {
+            [(
+                ("app.js".into(), "main".into(), 1),
+                Acc {
+                    self_ms,
+                    total_ms: 0.0,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect()
+        };
+        check_zero(
+            &report(root, Lang::Ts, &cmd, with_self(-0.0), 0.0, 6.0),
+            "6",
+        );
+        check_zero(
+            &report(root, Lang::Ts, &cmd, with_self(-0.5), 0.0, 6.0),
+            "6",
+        );
+
+        // Zero or `-0.0` total duration.
+        check_zero(&report(root, Lang::Ts, &cmd, HashMap::new(), 0.0, 0.0), "0");
+        check_zero(
+            &report(root, Lang::Ts, &cmd, HashMap::new(), 0.0, -0.0),
+            "0",
         );
     }
 }
