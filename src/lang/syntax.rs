@@ -44,10 +44,14 @@ pub fn loc(text: &str, lang: crate::lang::Lang) -> usize {
 /// (PowerShell) opens a block comment that runs to the matching `#>`, on a later line or the
 /// same one; code outside the block on those lines still counts. A `/*` among them opens a block
 /// when a line starts with it, and every line up to the `*/` is a comment, with or without a
-/// leading `*`; code after the `*/` still counts.
+/// leading `*`; code after the `*/` still counts. A `=begin` among them (Ruby) opens a block
+/// when a line starts with `=begin` at column 0 and ends on a line starting with `=end`.
 pub fn code_lines(text: &str, comment: &[&str]) -> usize {
     if comment.contains(&"/*") {
         return c_style_code_lines(text, comment);
+    }
+    if comment.contains(&"=begin") {
+        return ruby_code_lines(text, comment);
     }
     if !comment.contains(&"<#") {
         return text
@@ -70,6 +74,38 @@ pub fn code_lines(text: &str, comment: &[&str]) -> usize {
         if !l.is_empty()
             && !comment
                 .iter()
+                .any(|c| l.starts_with(c) || l == c.trim_end())
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn ruby_block_marker(raw: &str, marker: &str) -> bool {
+    raw.strip_prefix(marker)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+fn ruby_code_lines(text: &str, comment: &[&str]) -> usize {
+    let mut in_block = false;
+    let mut count = 0;
+    for raw in text.lines() {
+        if in_block {
+            if ruby_block_marker(raw, "=end") {
+                in_block = false;
+            }
+            continue;
+        }
+        if ruby_block_marker(raw, "=begin") {
+            in_block = true;
+            continue;
+        }
+        let l = raw.trim();
+        if !l.is_empty()
+            && !comment
+                .iter()
+                .filter(|&&c| c != "=begin")
                 .any(|c| l.starts_with(c) || l == c.trim_end())
         {
             count += 1;
@@ -463,5 +499,21 @@ mod tests {
         let out = without_slash_comments(text);
         assert!(out.contains("https://example.test/x"), "{out}");
         assert!(out.contains("a:b:1"), "{out}");
+    }
+
+    #[test]
+    fn ruby_begin_end_block_comment_is_not_code() {
+        let rb = "=begin\nCalc helpers.\nAdds two numbers.\n=end\ndef add(a, b)\n  a + b\nend\n";
+        assert_eq!(loc(rb, crate::lang::Lang::Ruby), 3);
+
+        // Trailing text after =begin/=end closes and reopens cleanly; # lines stay excluded.
+        let with_notes = "=begin module docs\n# nested\n=end end of docs\n# outer\nx = 1\n";
+        assert_eq!(loc(with_notes, crate::lang::Lang::Ruby), 1);
+
+        // Ruby only opens =begin at column 0 followed by whitespace or EOL:
+        // indented text or identifier-glued words do not open a block.
+        let non_block =
+            "s = <<~TXT\n  =begin\n  keep\n  =end\nTXT\n=begin_not_comment = 1\nx = 2\n";
+        assert_eq!(loc(non_block, crate::lang::Lang::Ruby), 7);
     }
 }

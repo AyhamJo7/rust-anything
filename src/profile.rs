@@ -2217,27 +2217,37 @@ fn python_program(arg: tree_sitter::Node, source: &str) -> Option<String> {
 pub fn markdown(r: &Report) -> String {
     use std::fmt::Write as _;
     let mut out = format!(
-        "# Profile: `{}`\n\n{:.0} ms in all; {:.0}% of it in the repository's own code.\n\n\
-         | Function | File | Total | Self | Calls | Unit |\n| --- | --- | ---: | ---: | ---: | --- |\n",
+        "# Profile: `{}`\n\n{:.0} ms in all; {:.0}% of it in the repository's own code.\n\n",
         r.command.join(" "),
         r.total_ms,
         r.repo_pct
     );
-    for h in r.hot.iter().take(SHOWN) {
-        let _ = writeln!(
-            out,
-            "| `{}` | `{}:{}` | {:.0}% ({:.0} ms) | {:.0} ms | {} | {} |",
-            h.name,
-            h.file,
-            h.line,
-            h.total_pct,
-            h.total_ms,
-            h.self_ms,
-            h.calls.map_or_else(|| "-".into(), |c| c.to_string()),
-            h.unit
-                .as_deref()
-                .map_or_else(|| "-".into(), |u| format!("`{u}`"))
+    if r.hot.is_empty() {
+        out.push_str(
+            "No hot function to port: the profile found no significant time in the \
+             repository's own code.\n",
         );
+    } else {
+        out.push_str(
+            "| Function | File | Total | Self | Calls | Unit |\n\
+             | --- | --- | ---: | ---: | ---: | --- |\n",
+        );
+        for h in r.hot.iter().take(SHOWN) {
+            let _ = writeln!(
+                out,
+                "| `{}` | `{}:{}` | {:.0}% ({:.0} ms) | {:.0} ms | {} | {} |",
+                h.name,
+                h.file,
+                h.line,
+                h.total_pct,
+                h.total_ms,
+                h.self_ms,
+                h.calls.map_or_else(|| "-".into(), |c| c.to_string()),
+                h.unit
+                    .as_deref()
+                    .map_or_else(|| "-".into(), |u| format!("`{u}`"))
+            );
+        }
     }
     if let Some(summary) = r.child_summary() {
         let _ = write!(out, "\n## Child processes\n\n{summary} {CHILD_ADVICE}\n");
@@ -2268,7 +2278,7 @@ pub fn markdown(r: &Report) -> String {
             let _ = writeln!(out, "- `{}` (`{}:{}`): {}", c.name, c.file, c.line, c.by);
         }
     }
-    out.push_str("\n## What to port\n\n");
+    let mut to_port = String::new();
     let mut seen = BTreeMap::new();
     for h in r
         .hot
@@ -2280,10 +2290,14 @@ pub fn markdown(r: &Report) -> String {
             continue;
         }
         let _ = writeln!(
-            out,
+            to_port,
             "- **`{}`** ({:.0}%): {}",
             h.name, h.total_pct, h.advice
         );
+    }
+    if !to_port.is_empty() {
+        out.push_str("\n## What to port\n\n");
+        out.push_str(&to_port);
     }
     out
 }
@@ -3837,5 +3851,41 @@ mod tests {
             &report(root, Lang::Ts, &cmd, HashMap::new(), 0.0, -0.0),
             "0",
         );
+    }
+
+    #[test]
+    fn empty_hot_markdown_omits_empty_table_and_what_to_port() {
+        let root = Path::new("tests/fixtures/mini");
+        let cmd = vec!["node".into(), "-e".into(), "1".into()];
+
+        let empty = report(root, Lang::Ts, &cmd, HashMap::new(), 0.0, 10.0);
+        assert!(empty.hot.is_empty());
+        let empty_md = markdown(&empty);
+        assert!(
+            empty_md.contains(
+                "No hot function to port: the profile found no significant time in the repository's own code."
+            ),
+            "{empty_md}"
+        );
+        assert!(!empty_md.contains("| Function | File |"), "{empty_md}");
+        assert!(!empty_md.contains("## What to port"), "{empty_md}");
+
+        // When `hot` only has top-level frames, keep the table but omit an empty "What to port".
+        let top_only_frames: HashMap<(String, String, u32), Acc> = [(
+            ("app.ts".into(), "<module>".into(), 1),
+            Acc {
+                self_ms: 20.0,
+                total_ms: 20.0,
+                calls: Some(1),
+                ..Default::default()
+            },
+        )]
+        .into_iter()
+        .collect();
+        let top_only = report(root, Lang::Ts, &cmd, top_only_frames, 0.0, 20.0);
+        assert!(!top_only.hot.is_empty());
+        let top_only_md = markdown(&top_only);
+        assert!(top_only_md.contains("| Function | File |"), "{top_only_md}");
+        assert!(!top_only_md.contains("## What to port"), "{top_only_md}");
     }
 }
