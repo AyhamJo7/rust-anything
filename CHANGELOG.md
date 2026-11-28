@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The mismatch reports of the generated Python shadow carry the keyword arguments of the call (a
+  `kwargs` object, for functions, methods and constructors) when it had any, so a report names a
+  call that can be replayed (#991, #1004 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
