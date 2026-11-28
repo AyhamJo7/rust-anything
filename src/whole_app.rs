@@ -174,12 +174,13 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     }
     if lang == Lang::Php {
         if let Ok(doc) = serde_json::from_str::<Value>(&read(root, "composer.json")) {
-            for bin in doc["bin"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-            {
+            // Composer takes one `bin` as a string or several as an array.
+            let bins: Vec<&str> = match &doc["bin"] {
+                Value::String(one) => vec![one.as_str()],
+                Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            for bin in bins {
                 out.push(EntryPoint {
                     kind: "cli",
                     path: bin.trim_start_matches("./").to_string(),
@@ -637,6 +638,30 @@ mod tests {
             std::fs::write(p, text).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn a_composer_bin_may_be_a_string_or_an_array() {
+        let entries = |bin: &str| {
+            let dir = repo(&[(
+                "composer.json",
+                &format!(r#"{{"name":"acme/demo","bin":{bin}}}"#),
+            )]);
+            let found = manifest_entries(&dir, Lang::Php);
+            let _ = std::fs::remove_dir_all(&dir);
+            found
+                .into_iter()
+                .map(|e| (e.kind, e.path, e.name))
+                .collect::<Vec<_>>()
+        };
+        let one = entries(r#""bin/demo""#);
+        assert_eq!(
+            one,
+            [("cli", "bin/demo".to_string(), Some("demo".to_string()))]
+        );
+        assert_eq!(entries(r#"["bin/demo"]"#), one);
+        assert_eq!(entries(r#"["./bin/a","bin/b"]"#).len(), 2);
+        assert!(entries("null").is_empty());
     }
 
     #[test]
