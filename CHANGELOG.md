@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `map` and `analyze --json` count the exports of a blocked or kept unit instead of showing 0
+  for it, as `svelte.ts` in the `mini` fixture exports `compileComponent`; the unit keeps its
+  status and stays out of `start_here` (#947, #968 by @AyhamJo7).
 - Tamil (`ta`) translation: `docs/README_TA.md`, localized how-it-works graphics
   (`docs/assets/how-it-works/ta-dark.svg`, `docs/assets/how-it-works/ta-light.svg`),
   `docs/translations.md` entry, and full website locale (`website/lib/locales.ts`,
