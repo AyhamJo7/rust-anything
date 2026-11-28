@@ -870,6 +870,14 @@ fn lifted_into(crate_dir: &Path) -> Option<String> {
 
 /// What gate can say about a lifted unit: `lift` removed its bindings, so the Rust checks run,
 /// and the recorded cases are the whole app's to check (`app replay`).
+/// The advice for each failed check that has none yet: the fix line `text` prints once. A gate
+/// that returns without it leaves a failed check with no instruction at all.
+fn add_fixes(checks: &mut [Check], crate_dir: &Path) {
+    for check in checks.iter_mut().filter(|c| !c.passed && c.fix.is_none()) {
+        check.fix = fix_for(check, crate_dir);
+    }
+}
+
 fn lifted_checks(crate_dir: &Path, app: &str) -> Result<GateOutcome> {
     let mut checks = rust_checks(crate_dir, &crate::cache::target_for(crate_dir)?.dir);
     checks.extend(lockfile_check(crate_dir));
@@ -884,6 +892,7 @@ fn lifted_checks(crate_dir: &Path, app: &str) -> Result<GateOutcome> {
              `rust-anything app replay` on the app's recorded cases, not here"
         ),
     });
+    add_fixes(&mut checks, crate_dir);
     Ok(GateOutcome {
         passed: checks.iter().all(|c| c.passed),
         checks,
@@ -1028,9 +1037,7 @@ fn run(crate_dir: &Path, node_args: &[String]) -> Result<GateOutcome> {
         }
     }
 
-    for check in checks.iter_mut().filter(|c| !c.passed && c.fix.is_none()) {
-        check.fix = fix_for(check, crate_dir);
-    }
+    add_fixes(&mut checks, crate_dir);
     let passed = checks.iter().all(|c| c.passed);
     if passed {
         save_tests_baseline(crate_dir)?;
@@ -1839,6 +1846,30 @@ mod tests {
                 .contains("1 line of Rust for 1 line of TypeScript/JavaScript"),
             "{}",
             check.detail
+        );
+    }
+
+    #[test]
+    fn a_failed_fmt_check_on_a_lifted_crate_has_its_fix_line() {
+        // `lifted_checks` returns before `run`'s own fix loop, and the fmt detail no longer says
+        // "run `cargo fmt`": the fix line is the only advice, so this path needs it too.
+        let dir = crate::app::temp_dir("gate-lifted-fmt").unwrap();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"tool-rs\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "pub fn f(a:u8)->u8{a}\n").unwrap();
+        let outcome = super::lifted_checks(&dir, "tool").unwrap();
+        let fmt = outcome.checks.iter().find(|c| c.name == "fmt");
+        let shown = format!("{fmt:?}");
+        let (failed, fix) = fmt.map_or((false, None), |c| (!c.passed, c.fix.clone()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(failed, "{shown}");
+        assert!(
+            fix.as_deref().is_some_and(|f| f.starts_with("cargo fmt")),
+            "{shown}"
         );
     }
 
