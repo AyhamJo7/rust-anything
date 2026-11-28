@@ -5,7 +5,6 @@
 //! cores. This step finds those: hot functions in the repository, by inclusive time, with the
 //! callers that spend it, call counts where the profiler has them, and a recommendation each.
 
-use crate::walk::Canonical;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -310,9 +309,7 @@ pub fn profile(root: &Path, command: &[String], lang: Option<Lang>) -> Result<Re
             "give the workload to run after `--`, e.g. `rust-anything profile . -- node bench.mjs`"
         );
     }
-    let root = root
-        .canonical()
-        .with_context(|| format!("resolving {}", root.display()))?;
+    let root = crate::walk::resolve_root(root)?;
     let lang = lang.unwrap_or_else(|| Lang::detect(&root));
     let work = std::env::temp_dir().join(format!("rust-anything-profile-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
@@ -2294,6 +2291,15 @@ pub fn markdown(r: &Report) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_missing_folder_is_no_folder_not_an_os_error() {
+        let missing =
+            std::env::temp_dir().join(format!("ra-profile-missing-{}", std::process::id()));
+        let command = vec!["python3".to_string(), "x.py".to_string()];
+        let message = format!("{:#}", profile(&missing, &command, None).unwrap_err());
+        assert_eq!(message, format!("no folder {}", missing.display()));
+    }
 
     #[test]
     fn compiled_code_changes_the_advice() {
