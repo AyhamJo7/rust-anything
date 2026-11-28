@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `setup` says `rust-anything is already set up for <agents>` and does not ask for a restart when
+  every file was already as it should be; the restart hint is printed only when a file was added
+  or updated (#990, #1001 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
