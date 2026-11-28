@@ -1380,13 +1380,16 @@ fn run() -> Result<ExitCode> {
                 say!("{}", serde_json::to_string_pretty(&f)?);
             } else {
                 say!("Seed {} (replay with --seed {})", f.seed, f.seed);
-                say!(
-                    "{}/{} fresh cases match ({} round{})",
-                    f.passed,
-                    f.cases,
-                    f.rounds,
-                    if f.rounds == 1 { "" } else { "s" }
-                );
+                let rounds = format!("{} round{}", f.rounds, if f.rounds == 1 { "" } else { "s" });
+                if f.cases == 0 {
+                    // "0/0 fresh cases match" reads as a pass, and nothing was tested.
+                    say!(
+                        "No fresh cases ({rounds}): every case it generated is already in the \
+                         recording. Try a larger --cases or another --seed."
+                    );
+                } else {
+                    say!("{}/{} fresh cases match ({rounds})", f.passed, f.cases);
+                }
                 if !f.missing.is_empty() {
                     say!("Missing exports: {}", f.missing.join(", "));
                 }
