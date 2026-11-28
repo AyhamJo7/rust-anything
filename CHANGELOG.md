@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `app record --help` and `app front-door --help` name servers (HTTP cases, the axum proxy) and
+  libraries next to CLIs, as the MCP tool descriptions already did (#971, #1016 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
