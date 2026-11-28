@@ -225,6 +225,51 @@ fn the_python_shadow_reports_keyword_arguments_of_methods_and_constructors_too()
 }
 
 #[test]
+fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!(
+        "rust-anything-switch-kw-mutate-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    // An original that changes the list it is given: the report must still show the input.
+    std::fs::write(
+        root.join("grow.py"),
+        "def grow(items):\n    items.append('x')\n    return len(items)\n",
+    )
+    .unwrap();
+    let crate_dir = bridged(&root, "grow.py", "grow-rs", &[]);
+    let package = crate_dir.join("python/grow_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("__init__.py"),
+        "def grow(items):\n    return 99\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import grow_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  s.grow(items=[])\n\
+                  print(json.dumps(seen))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    assert_eq!(reports.as_array().unwrap().len(), 1, "{reports}");
+    // `[]` as it was passed in, not `["x"]` as the original left it.
+    assert_eq!(reports[0]["kwargs"], serde_json::json!({ "items": [] }));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn typescript_callers_get_rust_until_disabled() {
     if !common::have("node") {
         return;

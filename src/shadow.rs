@@ -437,14 +437,15 @@ fn shadow_python(
          def _default_report(m):\n    if stats[\"mismatches\"] <= 10:\n        print(\"[rust-anything] mismatch in\", m[\"fn\"], m, file=sys.stderr)\n\n\n\
          _report = _default_report\n\n\n\
          def on_mismatch(handler):\n    \"\"\"Replace the default reporter (stderr for the first 10 mismatches).\"\"\"\n    global _report\n    _report = handler\n\n\n\
-         def _entry(name, args, kwargs, expected, actual):\n    \"\"\"One mismatch report; the keyword arguments of the call are in it when it had any.\"\"\"\n    entry = {{\"fn\": name, \"args\": args, \"expected\": expected, \"actual\": actual}}\n    if kwargs:\n        entry[\"kwargs\"] = dict(kwargs)\n    return entry\n\n\n\
-         def _check(name, args, kwargs, expected, run):\n    stats[\"calls\"] += 1\n    try:\n        actual = {{\"ok\": enc(run())}}\n\
+         def _snapshot(kwargs):\n    \"\"\"The keyword arguments as they are before the call, detached from what the call may change.\"\"\"\n    return enc(kwargs) if kwargs else None\n\n\n\
+         def _entry(name, args, snapshot, expected, actual):\n    \"\"\"One mismatch report; the keyword arguments of the call are in it when it had any.\"\"\"\n    entry = {{\"fn\": name, \"args\": args, \"expected\": expected, \"actual\": actual}}\n    if snapshot:\n        entry[\"kwargs\"] = snapshot\n    return entry\n\n\n\
+         def _check(name, args, snapshot, expected, run):\n    stats[\"calls\"] += 1\n    try:\n        actual = {{\"ok\": enc(run())}}\n\
          \x20   except (KeyboardInterrupt, SystemExit):\n        raise\n    except BaseException as e:  # noqa: BLE001\n        actual = {{\"error\": error_text(e)}}\n\
          \x20   want = {{\"ok\": enc(expected)}}\n    if canon(want, False) != canon(actual, False):\n\
-         \x20       stats[\"mismatches\"] += 1\n        _report(_entry(name, args, kwargs, want, actual))\n\n\n\
+         \x20       stats[\"mismatches\"] += 1\n        _report(_entry(name, args, snapshot, want, actual))\n\n\n\
          def _call(module, name, args, kwargs):\n    legacy = getattr(_legacy[module], name)\n    if _native is None:\n        return legacy(*args, **kwargs)\n\
-         \x20   if _MODE == \"new\":\n        return getattr(_native, name)(*args, **kwargs)\n    expected = legacy(*args, **kwargs)\n\
-         \x20   _check(name, list(args), kwargs, expected, lambda: getattr(_native, name)(*args, **kwargs))\n    return expected\n",
+         \x20   if _MODE == \"new\":\n        return getattr(_native, name)(*args, **kwargs)\n    snapshot = _snapshot(kwargs)\n    expected = legacy(*args, **kwargs)\n\
+         \x20   _check(name, list(args), snapshot, expected, lambda: getattr(_native, name)(*args, **kwargs))\n    return expected\n",
         sources = sources,
         package_dir = crate_dir.join("python").to_string_lossy(),
         lib = manifest.lib_name(),
@@ -472,13 +473,13 @@ fn shadow_python(
             "\n\nclass {name}:\n    \"\"\"A Python instance and a Rust instance side by side; callers get the Python results.\"\"\"\n\n\
              \x20   def __init__(self, *args, **kwargs):\n        self._legacy = None\n        self._native = None\n\
              \x20       if _MODE == \"new\" and _native is not None:\n            self._native = _native.{name}(*args, **kwargs)\n            return\n\
-             \x20       self._legacy = getattr(_legacy[{m}], {name:?})(*args, **kwargs)\n        if _native is None or _MODE == \"old\":\n            return\n\
+             \x20       snapshot = _snapshot(kwargs)\n        self._legacy = getattr(_legacy[{m}], {name:?})(*args, **kwargs)\n        if _native is None or _MODE == \"old\":\n            return\n\
              \x20       try:\n            self._native = _native.{name}(*args, **kwargs)\n        except (KeyboardInterrupt, SystemExit):\n            raise\n        except BaseException as e:  # noqa: BLE001\n\
-             \x20           stats[\"mismatches\"] += 1\n            _report(_entry(\"{name} constructor\", list(args), kwargs, {{\"ok\": True}}, {{\"error\": error_text(e)}}))\n\n\
+             \x20           stats[\"mismatches\"] += 1\n            _report(_entry(\"{name} constructor\", list(args), snapshot, {{\"ok\": True}}, {{\"error\": error_text(e)}}))\n\n\
              \x20   def _call(self, method, args, kwargs):\n        if self._legacy is None:\n            return getattr(self._native, method)(*args, **kwargs)\n\
              \x20       if self._native is None:\n            return getattr(self._legacy, method)(*args, **kwargs)\n\
-             \x20       expected = getattr(self._legacy, method)(*args, **kwargs)\n\
-             \x20       _check(f\"{name}.{{method}}\", list(args), kwargs, expected, lambda: getattr(self._native, method)(*args, **kwargs))\n        return expected\n{methods}",
+             \x20       snapshot = _snapshot(kwargs)\n        expected = getattr(self._legacy, method)(*args, **kwargs)\n\
+             \x20       _check(f\"{name}.{{method}}\", list(args), snapshot, expected, lambda: getattr(self._native, method)(*args, **kwargs))\n        return expected\n{methods}",
             name = c.name,
             m = module_of(&c.file)
         ));
