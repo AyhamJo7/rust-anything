@@ -161,7 +161,7 @@ Close the batch when done in Go and Java (finalizers are only a fallback).
   Java) the port itself must be fast: handle ASCII without Unicode tables, build each result in one
   pre-sized `String`, avoid intermediate copies. Keep `diff` passing.
 - Items and other arguments: numbers, booleans and strings (Ruby: any value); results: numbers,
-  booleans or strings. Not for C.
+  booleans or strings. Not for C, PHP, C#, PowerShell or Swift: `bridge --batch` refuses them.
 - Batch crates allocate with mimalloc, which is built from C. Pass `--allocator rusty_alloc` to
   `bridge` if the target has no C compiler.
 

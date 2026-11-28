@@ -152,3 +152,65 @@ fn links_between_skill_files_resolve() {
     }
     assert!(broken.is_empty(), "{broken:?}");
 }
+
+#[test]
+fn the_docs_name_every_language_bridge_refuses_batches_for() {
+    let dir = std::env::temp_dir().join(format!("ra-batch-refusals-{}", std::process::id()));
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let bullet = skill
+        .split("- Items and other arguments:")
+        .nth(1)
+        .and_then(|rest| rest.split("\n- ").next())
+        .expect("SKILL.md lists what a batch takes");
+    let words: Vec<&str> = bullet
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c| ",.;:()`".contains(c)))
+        .collect();
+    let how_it_works = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/how-it-works.md"),
+    )
+    .unwrap();
+    let claim = how_it_works
+        .lines()
+        .find_map(|l| {
+            l.split("gets batches")
+                .next()
+                .filter(|_| l.contains("gets batches"))
+        })
+        .expect("how-it-works.md says which languages get batches");
+    let claim_words: Vec<&str> = claim
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c| ",.;:()`".contains(c)))
+        .collect();
+    for (language, name) in [
+        ("c", "C"),
+        ("php", "PHP"),
+        ("csharp", "C#"),
+        ("powershell", "PowerShell"),
+        ("swift", "Swift"),
+    ] {
+        let crate_dir = dir.join(language);
+        std::fs::create_dir_all(&crate_dir).unwrap();
+        std::fs::write(
+            crate_dir.join(rust_anything::bridge::MANIFEST),
+            format!(
+                r#"{{"schema": "rust-anything/bridge@1", "root": ".", "unit": "a", "language": "{language}", "kind": "ffi", "crate_name": "a-rs", "exports": []}}"#
+            ),
+        )
+        .unwrap();
+        let err = rust_anything::bridge::add_batches(&crate_dir, &["f:a".to_string()])
+            .map(|_| ())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("`--batch` is not available"), "{name}: {err}");
+        assert!(
+            words.contains(&name),
+            "the skill's batch bullet does not name {name}: {bullet}"
+        );
+        assert!(
+            claim_words.contains(&name),
+            "how-it-works.md does not name {name}: {claim}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
