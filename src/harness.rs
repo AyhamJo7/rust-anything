@@ -258,9 +258,10 @@ pub(crate) fn generate_cases_salted(
             if let Some(class) = case["class"].as_str() {
                 let Some(c) = manifest.classes.iter().find(|c| c.name == class) else {
                     bail!(
-                        "{}:{}: `{class}` is not a ported class of this unit",
+                        "{}:{}: {}",
                         path.display(),
-                        i + 1
+                        i + 1,
+                        unknown_class(manifest, class)
                     );
                 };
                 case["module"] = Value::String(module_for(&c.file)?);
@@ -271,15 +272,11 @@ pub(crate) fn generate_cases_salted(
                 bail!("{}:{}: \"fn\" is missing", path.display(), i + 1);
             };
             let Some(f) = manifest.exports.iter().find(|f| f.name == name) else {
-                let mut known: Vec<&str> =
-                    manifest.exports.iter().map(|f| f.name.as_str()).collect();
-                known.sort_unstable();
-                known.dedup();
                 bail!(
-                    "{}:{}: `{name}` is not an export of this unit (exports: {})",
+                    "{}:{}: {}",
                     path.display(),
                     i + 1,
-                    known.join(", ")
+                    unknown_function(manifest, name)
                 );
             };
             if !case["args"].is_array() {
@@ -2346,6 +2343,65 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// The names of a unit's exports, sorted and without repeats.
+fn export_names(manifest: &Manifest) -> Vec<&str> {
+    let mut names: Vec<&str> = manifest.exports.iter().map(|f| f.name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// Why an `--inputs` line names a function the unit cannot record: it stays in the original
+/// (`bridge --keep`), or it is not there, with what the unit does have (exports, classes), and
+/// never an empty list.
+fn unknown_function(manifest: &Manifest, name: &str) -> String {
+    if let Some(kept) = manifest.js_only.iter().find(|k| k.name == name) {
+        let why = if kept.reason.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", kept.reason)
+        };
+        return format!(
+            "`{name}` stays in the original (kept with `bridge --keep`{why}), so it is not recorded"
+        );
+    }
+    let exports = export_names(manifest);
+    let classes: Vec<&str> = manifest.classes.iter().map(|c| c.name.as_str()).collect();
+    let mut has = Vec::new();
+    if !exports.is_empty() {
+        has.push(format!("exports: {}", exports.join(", ")));
+    }
+    if !classes.is_empty() {
+        has.push(format!(
+            "classes: {}; a class goes in as {{\"class\": name, \"ctor\": [..], \"calls\": [..]}}",
+            classes.join(", ")
+        ));
+    }
+    if has.is_empty() {
+        format!("`{name}` is not an export of this unit, which has no exports or ported classes")
+    } else {
+        format!(
+            "`{name}` is not an export of this unit ({})",
+            has.join("; ")
+        )
+    }
+}
+
+/// Why an `--inputs` line names a class the unit has not ported, with the classes it has.
+fn unknown_class(manifest: &Manifest, class: &str) -> String {
+    let mut known: Vec<&str> = manifest.classes.iter().map(|c| c.name.as_str()).collect();
+    known.sort_unstable();
+    known.dedup();
+    if known.is_empty() {
+        format!("`{class}` is not a ported class of this unit, which has no ported classes")
+    } else {
+        format!(
+            "`{class}` is not a ported class of this unit (classes: {})",
+            known.join(", ")
+        )
+    }
+}
+
 /// Python keyword-only parameters (after `*`) are passed by name: they move from `args` into
 /// `kwargs`, and an omitted (`undefined`) one is left out.
 /// Integral float arguments of `number` parameters, as ints.
@@ -3207,6 +3263,84 @@ assert(round(new Uint8Array([1])) instanceof Uint8Array, 'bytes stay bytes')
         let mut no_args = serde_json::json!({"name": "f"});
         super::split_keyword_only(&params, &mut no_args);
         assert_eq!(no_args, serde_json::json!({"name": "f"}));
+    }
+}
+
+#[cfg(test)]
+mod unknown_name_tests {
+    use super::*;
+
+    fn unit(exports: &[&str], classes: &[&str], kept: &[(&str, &str)]) -> Manifest {
+        let export = |name: &str| {
+            serde_json::json!({ "name": name, "file": "a.ts", "line": 1, "params": [],
+                "returns": "number", "is_async": false, "is_generator": false,
+                "type_params": [], "uses_instanceof": false })
+        };
+        let class = |name: &str| {
+            serde_json::json!({ "name": name, "file": "a.ts", "line": 1, "constructor": [],
+                "methods": [], "blocker": null })
+        };
+        let kept_entry = |(name, reason): &(&str, &str)| serde_json::json!({ "name": name, "file": "a.ts", "line": 1, "reason": reason });
+        serde_json::from_value(serde_json::json!({
+            "schema": crate::bridge::SCHEMA,
+            "root": ".",
+            "unit": "a.ts",
+            "kind": "napi",
+            "crate_name": "a-rs",
+            "exports": exports.iter().map(|n| export(n)).collect::<Vec<_>>(),
+            "classes": classes.iter().map(|n| class(n)).collect::<Vec<_>>(),
+            "js_only": kept.iter().map(kept_entry).collect::<Vec<_>>(),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_function_kept_in_the_original_is_said_to_stay_there() {
+        let m = unit(&["shout"], &[], &[("whisper", "uses locale")]);
+        assert_eq!(
+            unknown_function(&m, "whisper"),
+            "`whisper` stays in the original (kept with `bridge --keep`: uses locale), so it is not recorded"
+        );
+        // Without a reason there is no empty `: `.
+        let m = unit(&["shout"], &[], &[("whisper", "")]);
+        assert_eq!(
+            unknown_function(&m, "whisper"),
+            "`whisper` stays in the original (kept with `bridge --keep`), so it is not recorded"
+        );
+    }
+
+    #[test]
+    fn an_unknown_function_names_what_the_unit_has_and_never_an_empty_list() {
+        // Exports only: the message is what it was.
+        assert_eq!(
+            unknown_function(&unit(&["scale", "add"], &[], &[]), "nope"),
+            "`nope` is not an export of this unit (exports: add, scale)"
+        );
+        // A class-only unit used to print `(exports: )`.
+        let class_only = unknown_function(&unit(&[], &["Counter"], &[]), "inc");
+        assert!(class_only.contains("classes: Counter"), "{class_only}");
+        assert!(class_only.contains("\"class\": name"), "{class_only}");
+        assert!(!class_only.contains("exports:"), "{class_only}");
+        // Both are named; neither list is empty.
+        let both = unknown_function(&unit(&["add"], &["Counter"], &[]), "nope");
+        assert!(both.contains("exports: add; classes: Counter"), "{both}");
+        // Nothing at all: a sentence, not `()`.
+        assert_eq!(
+            unknown_function(&unit(&[], &[], &[]), "nope"),
+            "`nope` is not an export of this unit, which has no exports or ported classes"
+        );
+    }
+
+    #[test]
+    fn an_unknown_class_lists_the_ported_classes() {
+        assert_eq!(
+            unknown_class(&unit(&[], &["Stack", "Counter", "Stack"], &[]), "Cnt"),
+            "`Cnt` is not a ported class of this unit (classes: Counter, Stack)"
+        );
+        assert_eq!(
+            unknown_class(&unit(&["add"], &[], &[]), "Cnt"),
+            "`Cnt` is not a ported class of this unit, which has no ported classes"
+        );
     }
 }
 
