@@ -228,7 +228,8 @@ impl Lang {
     /// rather than `*`, so a C or Go line that starts with a dereference stays code.
     pub fn comment_prefixes(self) -> &'static [&'static str] {
         match self {
-            Lang::Python | Lang::Ruby => &["#"],
+            Lang::Python => &["#"],
+            Lang::Ruby => &["#", "=begin"],
             Lang::Php => &["//", "#", "/*", "* ", "*/"],
             Lang::Powershell => &["#", "<#"],
             _ => &["//", "/*", "* ", "*/"],

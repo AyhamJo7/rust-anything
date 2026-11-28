@@ -152,6 +152,9 @@ fn read_package(root: &Path, dir: &str) -> Package {
     if let Ok(text) = std::fs::read_to_string(root.join(join("setup.cfg"))) {
         deps.extend(setup_cfg_requirements(&text));
     }
+    if let Ok(text) = std::fs::read_to_string(root.join(join("setup.py"))) {
+        deps.extend(setup_py_requirements(&text));
+    }
     requirements_from(
         &root.join(join("requirements.txt")),
         &mut deps,
@@ -241,6 +244,53 @@ fn setup_cfg_requirements(text: &str) -> Vec<String> {
             in_install_requires = false;
         }
     }
+    out
+}
+
+/// String literals inside `install_requires=[...]` of a `setup(...)` call in `setup.py`.
+fn setup_py_requirements(raw: &str) -> Vec<String> {
+    let source = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let Some(tree) = syntax::parse(&language(), source) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    syntax::walk(tree.root_node(), |node| {
+        if node.kind() != "call" {
+            return;
+        }
+        let is_setup = node.child_by_field_name("function").is_some_and(|f| {
+            let name = text(f, source);
+            name == "setup" || name.ends_with(".setup")
+        });
+        if !is_setup {
+            return;
+        }
+        let Some(args) = node.child_by_field_name("arguments") else {
+            return;
+        };
+        for arg in named_children(args) {
+            if arg.kind() != "keyword_argument" {
+                continue;
+            }
+            let Some(kname) = arg.child_by_field_name("name") else {
+                continue;
+            };
+            if text(kname, source) != "install_requires" {
+                continue;
+            }
+            let Some(val) = arg.child_by_field_name("value") else {
+                continue;
+            };
+            if !matches!(val.kind(), "list" | "tuple") {
+                continue;
+            }
+            for item in named_children(val) {
+                if let Some(s) = plain_string_literal(item, source) {
+                    out.extend(requirement_name(&s));
+                }
+            }
+        }
+    });
     out
 }
 
@@ -1105,6 +1155,25 @@ fn dunder_all(root: Node, source: &str) -> Option<Vec<String>> {
     names
 }
 
+fn plain_string_literal(item: Node, source: &str) -> Option<String> {
+    if item.kind() != "string" {
+        return None;
+    }
+    let mut content = String::new();
+    for part in named_children(item) {
+        match part.kind() {
+            // Bytes are not names.
+            "string_start" if text(part, source).contains(['b', 'B']) => return None,
+            "string_start" | "string_end" => {}
+            // Escape sequences and f-string interpolations would need evaluation.
+            "string_content" if part.named_child_count() > 0 => return None,
+            "string_content" => content.push_str(text(part, source)),
+            _ => return None,
+        }
+    }
+    Some(content)
+}
+
 /// The values of a list or tuple made only of plain string literals (comments allowed).
 fn string_literals(node: Node, source: &str) -> Option<Vec<String>> {
     if !matches!(node.kind(), "list" | "tuple" | "expression_list") {
@@ -1114,21 +1183,7 @@ fn string_literals(node: Node, source: &str) -> Option<Vec<String>> {
     for item in named_children(node) {
         match item.kind() {
             "comment" => {}
-            "string" => {
-                let mut content = String::new();
-                for part in named_children(item) {
-                    match part.kind() {
-                        // Bytes are not names.
-                        "string_start" if text(part, source).contains(['b', 'B']) => return None,
-                        "string_start" | "string_end" => {}
-                        // Escape sequences would need decoding.
-                        "string_content" if part.named_child_count() > 0 => return None,
-                        "string_content" => content.push_str(text(part, source)),
-                        _ => return None,
-                    }
-                }
-                out.push(content);
-            }
+            "string" => out.push(plain_string_literal(item, source)?),
             _ => return None,
         }
     }
@@ -1938,5 +1993,41 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_install_requires_from_setup_py() {
+        let dir = std::env::temp_dir().join(format!(
+            "rust-anything-python-setup-py-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("setup.py"),
+            concat!(
+                "from setuptools import setup\n",
+                "setup(\n",
+                "    name=\"demo\",\n",
+                "    install_requires=[\n",
+                "        \"requests>=2\",\n",
+                "        # comment inside list\n",
+                "        'click>=8.0',\n",
+                "        f\"{pkg}\",\n",
+                "    ],\n",
+                "    extras_require={\"dev\": [\"pytest\"]},\n",
+                ")\n",
+            ),
+        )
+        .unwrap();
+        let pkg = read_package(&dir, "");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(pkg.deps, ["requests", "click"]);
+        assert_eq!(
+            setup_py_requirements(
+                "import setuptools\nsetuptools.setup(install_requires=(\"httpx==0.27\", 'pyyaml'))\n"
+            ),
+            ["httpx", "pyyaml"]
+        );
     }
 }

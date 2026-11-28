@@ -353,9 +353,6 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
         crate::lang::c::use_typedefs(root);
     }
     for unit in &mut report.units {
-        if matches!(unit.status, Status::Keep | Status::Blocked) {
-            continue;
-        }
         let (mut exports, mut bridgeable) = (0, 0);
         let mut foreign = Vec::new();
         for file in &unit.files {
@@ -373,11 +370,13 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
                     .count();
                 continue;
             }
-            for f in crate::bridge::ts_functions(root, file, &text, &types) {
+            // A component's markup is not TypeScript: count from its `<script>` blocks, as the scan does.
+            let code = crate::ts::script_of(file, &text);
+            for f in crate::bridge::ts_functions(root, file, &code, &types) {
                 exports += 1;
                 bridgeable += usize::from(crate::bridge::js_only_reason(&f, &types).is_none());
             }
-            for class in exported_classes(file, &text) {
+            for class in exported_classes(file, &code) {
                 exports += 1;
                 bridgeable +=
                     usize::from(crate::bridge::class_reason(&class, &types, true).is_none());
@@ -390,6 +389,10 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
             .count();
         unit.exports = exports;
         unit.bridgeable = bridgeable;
+        // A unit that stays in the original keeps its status, but its exports are still there.
+        if matches!(unit.status, Status::Keep | Status::Blocked) {
+            continue;
+        }
         if exports > 0 && bridgeable == 0 {
             unit.status = Status::Caution;
             unit.notes.insert(

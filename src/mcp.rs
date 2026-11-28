@@ -851,11 +851,11 @@ fn opt_string_list(args: &Value, key: &str) -> Result<Option<Vec<String>>> {
             .map(|v| {
                 v.as_str()
                     .map(ToString::to_string)
-                    .ok_or_else(|| anyhow::anyhow!("{key} must be an array of strings"))
+                    .ok_or_else(|| anyhow::anyhow!("`{key}` must be an array of strings"))
             })
             .collect::<Result<Vec<_>>>()
             .map(Some),
-        Some(_) => anyhow::bail!("{key} must be an array of strings"),
+        Some(_) => anyhow::bail!("`{key}` must be an array of strings"),
     }
 }
 
@@ -933,16 +933,10 @@ fn call(name: &str, args: &Value) -> Result<Value> {
     };
     let opt_path =
         |key: &str| -> Result<Option<PathBuf>> { Ok(opt_string(args, key)?.map(PathBuf::from)) };
-    let strings = |key: &str| -> Vec<String> {
-        args[key]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
+    // A list argument, empty when absent, refused when it is not an array of strings: a plain
+    // string or a number among the items used to be dropped, so the tool ran without it.
+    let strings =
+        |key: &str| -> Result<Vec<String>> { Ok(opt_string_list(args, key)?.unwrap_or_default()) };
     let opt_timeout = || -> Result<Option<u64>> {
         match args.get("timeout") {
             None | Some(Value::Null) => Ok(None),
@@ -984,10 +978,10 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 out: opt_path("out")?,
                 name: opt_string(args, "name")?,
                 force,
-                keep: strings("keep"),
+                keep: strings("keep")?,
                 lang: None,
-                batch: strings("batch"),
-                as_json: strings("as_json"),
+                batch: strings("batch")?,
+                as_json: strings("as_json")?,
                 allocator,
             })?;
             if let Some(end_state) = end_state {
@@ -1012,7 +1006,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             // Read before the test capture below, which runs the test command and writes files.
             let module = opt_path("module")?;
             let resolve_from = opt_path("resolve_from")?;
-            let test_command = strings("test_command");
+            let node_args = strings("node_args")?;
+            let test_command = strings("test_command")?;
             anyhow::ensure!(
                 !sandbox || test_command.is_empty(),
                 crate::from_tests::NOT_SANDBOXED
@@ -1052,7 +1047,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 inputs: inputs.as_deref(),
                 module: module.as_deref(),
                 resolve_from: resolve_from.as_deref(),
-                node_args: &strings("node_args"),
+                node_args: &node_args,
                 sandbox,
             };
             let device = opt_string(args, "device")?;
@@ -1069,7 +1064,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             out
         }
         "refresh" => {
-            let batch = strings("batch");
+            let batch = strings("batch")?;
             let crate_dir = path("crate")?;
             serde_json::to_value(if batch.is_empty() {
                 bridge::refresh(&crate_dir)?
@@ -1078,7 +1073,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             })?
         }
         "profile" => {
-            let command = strings("command");
+            let command = strings("command")?;
             anyhow::ensure!(!command.is_empty(), "missing `command`");
             let lang = match args.get("lang") {
                 Some(v) if !v.is_null() => {
@@ -1106,7 +1101,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                     serde_json::to_value(harness::build_android(
                         &crate_dir,
                         &crate::android::Options {
-                            abis: strings("abi"),
+                            abis: strings("abi")?,
                             api,
                             ndk: opt_path("ndk")?,
                             out: opt_path("jni_libs")?,
@@ -1132,7 +1127,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 crate_dir: &crate_dir,
                 module: module.as_deref(),
                 ignore_key_order: opt_bool(args, "ignore_key_order")?.unwrap_or(false),
-                node_args: &strings("node_args"),
+                node_args: &strings("node_args")?,
                 float_tolerance: opt_f64(args, "float_tolerance")?,
             };
             let redact = opt_bool(args, "redact")?.unwrap_or(false);
@@ -1165,7 +1160,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 crate_dir: &crate_dir,
                 min_ms: opt_u64(args, "min_ms")?.unwrap_or(200),
                 resolve_from: resolve_from.as_deref(),
-                node_args: &strings("node_args"),
+                node_args: &strings("node_args")?,
             })?;
             let lang = bridge::Manifest::load(&crate_dir)
                 .map(|m| m.language)
@@ -1194,7 +1189,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 time,
                 keep,
                 resolve_from: resolve_from.as_deref(),
-                node_args: &strings("node_args"),
+                node_args: &strings("node_args")?,
             })?)?
         }
         "shadow" => {
@@ -1203,10 +1198,10 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "map" => {
             let crates: Vec<std::path::PathBuf> =
-                strings("crates").into_iter().map(Into::into).collect();
+                strings("crates")?.into_iter().map(Into::into).collect();
             serde_json::to_value(crate::port_map::map(&path("repo")?, &crates)?)?
         }
-        "rules" => serde_json::to_value(crate::rules::add(&path("root")?, &strings("add"))?)?,
+        "rules" => serde_json::to_value(crate::rules::add(&path("root")?, &strings("add")?)?)?,
         "log" => serde_json::to_value(crate::audit::read(&path("repo")?)?)?,
         "package" => {
             let crate_dir = path("crate")?;
@@ -1217,12 +1212,12 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 out: opt_path("out")?,
                 dry_run: opt_bool(args, "dry_run")?.unwrap_or(false),
                 fallback: opt_string(args, "fallback")?,
-                bin: strings("bin"),
+                bin: strings("bin")?,
                 original: opt_string(args, "original")?,
             })?)?
         }
         "go" => {
-            let command = strings("command");
+            let command = strings("command")?;
             anyhow::ensure!(!command.is_empty(), "missing `command`");
             let lang = match args.get("lang") {
                 Some(v) if !v.is_null() => {
@@ -1247,7 +1242,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "enable" => {
             let crate_dir = std::path::absolute(path("crate")?)?;
-            let only = strings("only");
+            let only = strings("only")?;
             let partial = opt_bool(args, "partial")?.unwrap_or(false);
             let force = opt_bool(args, "force")?.unwrap_or(false);
             anyhow::ensure!(
@@ -1308,13 +1303,13 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 crate_dir: &crate_dir,
                 out: out.as_deref(),
                 min_ms: opt_u64(args, "min_ms")?.unwrap_or(200),
-                node_args: &strings("node_args"),
+                node_args: &strings("node_args")?,
                 resolve_from: opt_path("resolve_from")?.as_deref(),
             })?)?
         }
         "gate" => serde_json::to_value(gate::gate(
             Path::new(&path("crate")?),
-            &strings("node_args"),
+            &strings("node_args")?,
         )?)?,
         "app_record" => {
             let repo = path("repo")?;
@@ -1337,8 +1332,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let name = opt_string(args, "name")?;
             let ready = opt_string(args, "ready")?;
             let effects = crate::effects::EffectsConfig::from_args_with_responses(
-                &strings("effects"),
-                &strings("effect_env"),
+                &strings("effects")?,
+                &strings("effect_env")?,
                 &effect_response,
                 &repo,
                 db_reset.as_deref(),
@@ -1348,9 +1343,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let fresh = opt_string_list(args, "fresh")?;
             serde_json::to_value(app::record(&app::RecordOptions {
                 repo: &repo,
-                run: &strings("run"),
+                run: &strings("run")?,
                 inputs: inputs.as_deref(),
-                normalize: &strings("normalize"),
+                normalize: &strings("normalize")?,
                 name: name.as_deref(),
                 traps: opt_bool(args, "traps")?.unwrap_or(true),
                 timeout_secs,
@@ -1360,7 +1355,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 fresh: fresh.as_deref(),
                 pace_ms: opt_u64(args, "pace")?,
                 float_tolerance: opt_f64(args, "float_tolerance")?,
-                float_files: &strings("float_file"),
+                float_files: &strings("float_file")?,
                 ready_secs: opt_u64(args, "ready_timeout")?,
                 ready_request: ready.as_deref(),
                 effects,
@@ -1399,8 +1394,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             serde_json::to_value(front_door::wire(&front_door::WireOptions {
                 repo: &repo,
                 unit: &req_string(args, "unit")?,
-                commands: &strings("commands"),
-                routes: &strings("routes"),
+                commands: &strings("commands")?,
+                routes: &strings("routes")?,
                 skip_gate: opt_bool(args, "skip_gate")?.unwrap_or(false),
                 check: opt_bool(args, "check")?.unwrap_or(true),
             })?)?
@@ -1524,6 +1519,39 @@ mod tests {
             assert_eq!(s["code"], "invalid_arguments", "{s}");
             assert_eq!(s["retryable"], false, "{s}");
         }
+    }
+
+    #[test]
+    fn a_list_that_is_not_an_array_of_strings_is_classified_as_invalid_arguments() {
+        for keep in [json!("add"), json!(["add", 5])] {
+            let response = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": "bridge",
+                            "arguments": { "root": ".", "unit": "x.py", "keep": keep } } }))
+            .unwrap();
+            let s = &response["result"]["structuredContent"];
+            assert_eq!(s["code"], "invalid_arguments", "{s}");
+            assert_eq!(s["retryable"], false, "{s}");
+            assert_eq!(s["message"], "`keep` must be an array of strings", "{s}");
+        }
+    }
+
+    #[test]
+    fn record_reads_node_args_before_it_runs_the_test_command() {
+        // A bad `node_args` is refused while the arguments are read, before the test capture,
+        // which runs the test command and writes files, and before the manifest is saved.
+        let dir = std::env::temp_dir().join(format!("ra-mcp-node-args-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("ran");
+        let args = json!({ "crate": dir, "node_args": "bad",
+                           "test_command": ["touch", marker.display().to_string()] });
+        let err = call("record", &args).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("`node_args` must be an array of strings"),
+            "{err:#}"
+        );
+        assert!(!marker.exists(), "the test command ran before the refusal");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2212,6 +2240,30 @@ mod tests {
                 "{tool} with {key}=5: {err:#}"
             );
         }
+    }
+
+    #[test]
+    fn a_list_argument_that_is_not_an_array_of_strings_is_refused_not_dropped() {
+        let dir = std::env::temp_dir().join(format!("ra-mcp-lists-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // `keep: "add"` used to bridge with nothing kept, and `["add", 5]` with `add` only.
+        for (tool, key, value) in [
+            ("bridge", "keep", json!("add")),
+            ("bridge", "keep", json!(["add", 5])),
+            ("bridge", "batch", json!("add")),
+            ("rules", "add", json!(5)),
+            ("rules", "add", json!(["a", null])),
+        ] {
+            let args = json!({ "root": dir, "unit": "x.py", key: value });
+            let err = call(tool, &args).unwrap_err();
+            assert!(
+                format!("{err:#}").contains(&format!("`{key}` must be an array of strings")),
+                "{tool} with {key}={value}: {err:#}"
+            );
+        }
+        // Nothing was written before the refusal.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

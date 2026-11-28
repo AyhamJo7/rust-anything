@@ -161,6 +161,52 @@ fn runtime_apis_a_port_must_reproduce_are_risks() {
 }
 
 #[test]
+fn a_unit_that_stays_in_the_original_still_counts_its_exports() {
+    let report = mini();
+    let svelte = unit(&report, "packages/a/src/svelte.ts");
+    // `compileComponent` is exported, and blocked or kept is a decision about the unit, not
+    // a reason to say it exports nothing.
+    assert_eq!(svelte.status, Status::Blocked);
+    assert!(svelte.exports >= 1, "exports: {}", svelte.exports);
+    assert!(!report.start_here.iter().any(|id| id.ends_with("svelte.ts")));
+    let json = serde_json::to_value(&report).unwrap();
+    let in_json = json["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["id"] == "packages/a/src/svelte.ts")
+        .unwrap();
+    assert!(in_json["exports"].as_u64().unwrap() >= 1, "{in_json}");
+}
+
+#[test]
+fn the_exports_of_a_component_are_counted_from_its_script() {
+    let root = std::env::temp_dir().join(format!("ra-sfc-exports-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"name":"ui"}"#).unwrap();
+    std::fs::write(
+        root.join("src/Card.vue"),
+        "<template>\n  <div class=\"card\" :id=\"id\">{{ title }}</div>\n</template>\n\n\
+         <script lang=\"ts\">\nexport function label(a: number): string {\n  return String(a)\n}\n\
+         </script>\n",
+    )
+    .unwrap();
+    let report = analyze(&root).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    let exports: Vec<(&str, usize)> = report
+        .units
+        .iter()
+        .map(|u| (u.id.as_str(), u.exports))
+        .collect();
+    assert_eq!(
+        exports.iter().map(|(_, n)| n).sum::<usize>(),
+        1,
+        "{exports:?}"
+    );
+}
+
+#[test]
 fn picks_status_and_bridge() {
     let report = mini();
     let fs = unit(&report, "packages/a/src/fs.ts");

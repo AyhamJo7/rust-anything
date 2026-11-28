@@ -5,6 +5,21 @@
 - The MCP `go` tool refuses an `agent` or `function` that is not a string, and `record` and `diff`
   a `device` or `jni_libs` that is not, naming the argument: a number used to be dropped, so `go`
   profiled the workload and wrote a crate anyway (#937, #972 by @AyhamJo7).
+- `analyze --whole-app` reads the `install_requires` list of a `setup.py` (#939, #975 by
+  @m3lonxd).
+- Ruby `=begin` ... `=end` block comments no longer count as lines of code in `analyze`, `map` and
+  `gate`'s size check (#940, #974 by @m3lonxd).
+- `log` and map's Last change column say "lifted to pure Rust (1 unit)" for one unit (#951, #973
+  by @m3lonxd).
+- The MCP tools refuse a list argument (`keep`, `batch`, `command`, `node_args`, `only`, `crates`
+  and the others) that is not an array of strings, naming the key: a plain string or a number used
+  to be dropped, so `"keep": "add"` bridged with nothing kept (#936, #970 by @AyhamJo7).
+- `map` and `analyze --json` count the exports of a blocked or kept unit instead of showing 0
+  for it, as `svelte.ts` in the `mini` fixture exports `compileComponent`; the unit keeps its
+  status and stays out of `start_here` (#947, #968 by @AyhamJo7).
+- `analyze --whole-app` reads a .csproj's `<OutputType>Exe</OutputType>` without regard to case
+  and ignores one in an XML comment, as it does the web SDK: `exe` used to be planned as a
+  library and a commented-out `Exe` as a CLI (#943, #967 by @AyhamJo7).
 - Tamil (`ta`) translation: `docs/README_TA.md`, localized how-it-works graphics
   (`docs/assets/how-it-works/ta-dark.svg`, `docs/assets/how-it-works/ta-light.svg`),
   `docs/translations.md` entry, and full website locale (`website/lib/locales.ts`,

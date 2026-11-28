@@ -371,7 +371,10 @@ pub fn summary(e: &Entry) -> String {
             }
             s
         }
-        "lift" => format!("lifted to pure Rust ({} units)", e.units.len()),
+        "lift" => format!(
+            "lifted to pure Rust ({})",
+            crate::report::count(e.units.len(), "unit")
+        ),
         other => other.to_string(),
     };
     match e.change.as_str() {
@@ -541,5 +544,25 @@ mod tests {
         assert_eq!(last_switch(&entries, "rust/a-rs", "a-rs"), Some(&on));
         assert_eq!(last_switch(&entries, "rust/b-rs", "b-rs"), Some(&lift));
         assert_eq!(last_switch(&entries, "rust/c-rs", "c-rs"), None);
+    }
+
+    #[test]
+    fn lift_summary_uses_singular_for_one_unit() {
+        let one = Entry {
+            change: "lift".into(),
+            units: vec!["src/a.ts".into()],
+            cases: Some(Count {
+                matched: 1,
+                total: 1,
+            }),
+            ..Entry::default()
+        };
+        assert_eq!(summary(&one), "lifted to pure Rust (1 unit), replay 1/1");
+        let two = Entry {
+            change: "lift".into(),
+            units: vec!["src/a.ts".into(), "src/b.ts".into()],
+            ..Entry::default()
+        };
+        assert_eq!(summary(&two), "lifted to pure Rust (2 units)");
     }
 }
