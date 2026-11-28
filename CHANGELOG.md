@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Lines inside a `/* ... */` block comment no longer count as code when they do not start with
+  `*` (a Go package doc, a license header), so `analyze`, `map` and `gate` report the size of a
+  unit without them; code after the closing `*/` still counts (#941, #965 by @AyhamJo7).
 - `analyze` reads a `package.json` that starts with a UTF-8 byte order mark, as npm does, instead
   of failing on it (#944, #954 by @m3lonxd).
 - `app wire` and `app lift` keep the helper modules of `rust/app/src/units/mod.rs`: a
