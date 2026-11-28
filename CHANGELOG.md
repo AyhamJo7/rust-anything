@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The generated Ruby shadow module (`<lib>_shadow.rb`) indents each `prepend` block with two
+  spaces, not a mix of 15, 8, 6 and 4; the code is the same (#993, #1003 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
