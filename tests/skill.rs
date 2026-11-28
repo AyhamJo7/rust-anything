@@ -152,3 +152,51 @@ fn links_between_skill_files_resolve() {
     }
     assert!(broken.is_empty(), "{broken:?}");
 }
+
+#[test]
+fn the_languages_shadow_refuses_are_named_where_the_docs_tell_you_to_run_it() {
+    let dir = std::env::temp_dir().join(format!("ra-shadow-refusals-{}", std::process::id()));
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let step = skill
+        .split("## 4. Ship it safely")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("SKILL.md has a step 4");
+    let table = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/how-it-works.md"),
+    )
+    .unwrap();
+    let row = table
+        .lines()
+        .find(|l| l.starts_with("| 4. Shadow |"))
+        .expect("how-it-works.md has a Shadow row");
+    for (language, name) in [
+        ("php", "PHP"),
+        ("csharp", "C#"),
+        ("powershell", "PowerShell"),
+        ("swift", "Swift"),
+    ] {
+        let crate_dir = dir.join(language);
+        std::fs::create_dir_all(&crate_dir).unwrap();
+        std::fs::write(
+            crate_dir.join(rust_anything::bridge::MANIFEST),
+            format!(
+                r#"{{"schema": "rust-anything/bridge@1", "root": ".", "unit": "a", "language": "{language}", "kind": "ffi", "crate_name": "a-rs", "exports": []}}"#
+            ),
+        )
+        .unwrap();
+        let err = rust_anything::shadow::shadow(&crate_dir, None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no shadow module"), "{name}: {err}");
+        assert!(
+            step.contains(name),
+            "step 4 of SKILL.md does not name {name}"
+        );
+        assert!(
+            row.contains(name),
+            "the Shadow row does not name {name}: {row}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

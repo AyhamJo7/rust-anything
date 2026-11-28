@@ -210,7 +210,9 @@ rust-anything shadow <crate>                   # drop-in with the original's API
 
 Load the shadow where the app loaded the original. `RUST_ANYTHING_MODE=shadow` (default) returns the
 original's results and reports Rust mismatches; `new` switches to Rust; `old` turns Rust off.
-The public API does not change.
+The public API does not change. PHP, C#, PowerShell and Swift have no shadow module: `shadow`
+refuses them and names what to do instead once `diff` passes (require or compile the generated
+wrapper in place of the original; for PowerShell, `enable`).
 
 For TS/JS, Python and PowerShell, `rust-anything enable <crate>` switches a gated unit on in place instead: one
 marked block in the original files rebinds its functions to Rust for every caller.
