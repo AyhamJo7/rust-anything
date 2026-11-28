@@ -152,3 +152,44 @@ fn links_between_skill_files_resolve() {
     }
     assert!(broken.is_empty(), "{broken:?}");
 }
+
+#[test]
+fn the_skill_names_every_language_profile_refuses() {
+    use rust_anything::lang::Lang;
+    let dir = std::env::temp_dir().join(format!("ra-profile-refusals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let paragraph = skill
+        .split("It runs a real workload")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .expect("SKILL.md describes what profile runs");
+    let words: Vec<&str> = paragraph
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c| ",.;:()`".contains(c)))
+        .collect();
+    for lang in [
+        Lang::C,
+        Lang::Kotlin,
+        Lang::Php,
+        Lang::Csharp,
+        Lang::Powershell,
+        Lang::Swift,
+    ] {
+        // Refused before the workload runs, so `true` is never started.
+        let err = rust_anything::profile::profile(&dir, &["true".into()], Some(lang))
+            .expect_err(&format!("{} should be refused", lang.name()))
+            .to_string();
+        assert!(
+            err.contains("workloads"),
+            "{}: not the language refusal: {err}",
+            lang.name()
+        );
+        assert!(
+            words.contains(&lang.name()),
+            "the skill's profile paragraph does not name {}: {paragraph}",
+            lang.name()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

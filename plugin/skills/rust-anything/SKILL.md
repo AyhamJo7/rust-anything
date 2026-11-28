@@ -63,7 +63,8 @@ rust-anything profile <repo> -- node bench.mjs      # or: python3 bench.py, ruby
 ```
 
 It runs a real workload under the runtime's own profiler and lists hot functions with their
-callers and advice. Go profiles only through `go test`; C is not supported (use `perf`).
+callers and advice. Go profiles only through `go test`. C, Kotlin, PHP, C#, PowerShell and Swift
+are not supported: `profile` refuses them and names the profiler to use instead (`perf` for C).
 
 - A small function called once per item is **not** worth porting alone: one call into Rust costs
   more than its work, and JITs (V8, the JVM, Go) run it in nanoseconds. Port it together with its
