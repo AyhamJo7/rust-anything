@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The README `bridge` writes lists the ported classes under `## Classes`, and leaves out a heading
+  that has nothing under it (a unit with only a class had an empty `## Functions`)
+  (#983, #1012 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
