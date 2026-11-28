@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `gate`'s clippy detail starts at the first `error` block (or the first warning) and keeps up to
+  15 lines from there, so it shows what is wrong and where (`--> src/port.rs:10:4`) instead of
+  the build summary and manifest warnings clippy prints last (#978, #1006 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
