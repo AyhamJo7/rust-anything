@@ -1365,8 +1365,13 @@ pub fn required_deps(kind: Kind, api: &PortApi) -> Vec<(&'static str, String)> {
             }
         }
     }
-    if json {
+    // `serde` itself is used only by `src/js.rs`, which a crate gets when a function takes or
+    // returns JSON. The binary wire needs `serde_json` alone, and an unused `serde` is a warning
+    // on every build, clippy and gate run.
+    if api.needs_json() {
         deps.push(("serde", r#""1""#.into()));
+    }
+    if json {
         // JS objects keep insertion order; serde_json sorts keys unless told otherwise. Its
         // default float parser can be off by one ULP; `float_roundtrip` makes it exact.
         deps.push((
@@ -1653,6 +1658,44 @@ mod tests {
         assert!(out.contains("indexmap = \"2\" # mine"));
         assert!(out.contains("features = [\"async\"]"));
         assert!(out.contains("futures") && out.contains("preserve_order"));
+    }
+
+    #[test]
+    fn a_napi_crate_gets_serde_only_when_a_function_takes_json() {
+        let names = |api: &PortApi| -> Vec<&'static str> {
+            required_deps(Kind::Napi, api)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        // Numbers and strings cross the binary wire: `serde_json` for the wire, and nothing
+        // uses `serde` itself, which would be an unused dependency on every build.
+        let plain = parse_port(
+            "/// Port of `add`.\npub fn add(a: f64, b: f64) -> Result<f64, String> {\n    Ok(a + b)\n}\n",
+        );
+        assert!(!plain.needs_json());
+        let plain_deps = names(&plain);
+        assert!(plain_deps.contains(&"serde_json"), "{plain_deps:?}");
+        assert!(!plain_deps.contains(&"serde"), "{plain_deps:?}");
+        // A JSON parameter gets `src/js.rs`, which uses `serde`.
+        let json = parse_port(
+            "/// Port of `f`.\npub fn f(v: serde_json::Value) -> Result<serde_json::Value, String> {\n    Ok(v)\n}\n",
+        );
+        assert!(json.needs_json());
+        let json_deps = names(&json);
+        assert!(
+            json_deps.contains(&"serde") && json_deps.contains(&"serde_json"),
+            "{json_deps:?}"
+        );
+        // An async-only napi crate has no wire and no JSON: neither is added.
+        let only_async = parse_port(
+            "/// Port of `a`.\npub async fn a(x: f64) -> Result<f64, String> {\n    Ok(x)\n}\n",
+        );
+        let async_deps = names(&only_async);
+        assert!(
+            !async_deps.contains(&"serde") && !async_deps.contains(&"serde_json"),
+            "{async_deps:?}"
+        );
     }
 
     #[test]
