@@ -1007,6 +1007,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let module = opt_path("module")?;
             let resolve_from = opt_path("resolve_from")?;
             let node_args = strings("node_args")?;
+            let device = opt_string(args, "device")?;
             let test_command = strings("test_command")?;
             anyhow::ensure!(
                 !sandbox || test_command.is_empty(),
@@ -1050,7 +1051,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 node_args: &node_args,
                 sandbox,
             };
-            let device = opt_string(args, "device")?;
             let mut out = serde_json::to_value(match profile {
                 Profile::Host => harness::record(&opts)?,
                 Profile::Android => harness::record_android(&opts, device.as_deref())?,
@@ -2208,6 +2208,25 @@ mod tests {
         assert!(call("app_record", &json!({ "repo": ".", "fresh": "data" })).is_err());
         assert!(call("app_record", &json!({ "repo": ".", "args": [42] })).is_err());
         assert!(call("app_record", &json!({ "repo": ".", "args": "db.json" })).is_err());
+    }
+
+    #[test]
+    fn record_reads_device_before_it_runs_the_test_command() {
+        // Refused while the arguments are read, before the test capture, which runs the test
+        // command and writes files, and before the manifest is saved.
+        let dir = std::env::temp_dir().join(format!("ra-mcp-device-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("ran");
+        let args = json!({ "crate": dir, "profile": "android", "device": 5,
+                           "test_command": ["touch", marker.display().to_string()] });
+        let err = call("record", &args).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("`device` must be a string"),
+            "{err:#}"
+        );
+        assert!(!marker.exists(), "the test command ran before the refusal");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
