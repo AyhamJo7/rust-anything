@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The skill says `profile` does not run C, Kotlin, PHP, C#, PowerShell or Swift workloads, not
+  only C (#928, #1019 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
