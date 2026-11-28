@@ -102,7 +102,8 @@ fn fit_label(fit: Option<Fit>) -> &'static str {
 }
 
 fn read(root: &Path, file: &str) -> String {
-    std::fs::read_to_string(root.join(file)).unwrap_or_default()
+    let text = std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    crate::lang::without_bom(&text).to_string()
 }
 
 /// Entry points named by the manifests.
@@ -637,6 +638,19 @@ mod tests {
             std::fs::write(p, text).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn a_manifest_with_a_byte_order_mark_still_names_its_entry_points() {
+        let dir = repo(&[(
+            "package.json",
+            "\u{feff}{\"name\":\"demo\",\"bin\":{\"demo\":\"./cli.js\"}}",
+        )]);
+        let entries = manifest_entries(&dir, Lang::Ts);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "cli.js");
+        assert_eq!(entries[0].name.as_deref(), Some("demo"));
     }
 
     #[test]

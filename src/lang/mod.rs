@@ -22,6 +22,12 @@ pub mod syntax;
 /// its name alone, so one name cannot carry several signatures.
 pub const OVERLOADED: &str = "overloaded: one name, several signatures";
 
+/// `text` without a leading byte-order mark. Windows editors save manifests with one and
+/// `npm` accepts it, but `serde_json` does not, so a manifest read for its JSON goes through here.
+pub fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 /// Why an export that takes or returns an object of a class stays in the original.
 pub fn uses_class(class: &str) -> String {
     format!("uses the class `{class}`")
