@@ -42,8 +42,13 @@ pub fn loc(text: &str, lang: crate::lang::Lang) -> usize {
 
 /// Lines that are neither blank nor start with one of `comment`. A `<#` among the prefixes
 /// (PowerShell) opens a block comment that runs to the matching `#>`, on a later line or the
-/// same one; code outside the block on those lines still counts.
+/// same one; code outside the block on those lines still counts. A `/*` among them opens a block
+/// when a line starts with it, and every line up to the `*/` is a comment, with or without a
+/// leading `*`; code after the `*/` still counts.
 pub fn code_lines(text: &str, comment: &[&str]) -> usize {
+    if comment.contains(&"/*") {
+        return c_style_code_lines(text, comment);
+    }
     if !comment.contains(&"<#") {
         return text
             .lines()
@@ -66,6 +71,41 @@ pub fn code_lines(text: &str, comment: &[&str]) -> usize {
             && !comment
                 .iter()
                 .any(|c| l.starts_with(c) || l == c.trim_end())
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// [`code_lines`] for the `/* ... */` languages. A block opens only at the start of a line: a
+/// `/*` after code, or inside a string, is not looked for, because a wrong guess would turn the
+/// rest of the file into a comment.
+fn c_style_code_lines(text: &str, comment: &[&str]) -> usize {
+    let mut in_block = false;
+    let mut count = 0;
+    for raw in text.lines() {
+        let mut line = raw.trim();
+        // Drop the blocks at the start of what is left: `*/ /* b */ code` leaves `code`.
+        loop {
+            if in_block {
+                let Some(end) = line.find("*/") else {
+                    line = "";
+                    break;
+                };
+                in_block = false;
+                line = line[end + 2..].trim();
+            } else if let Some(rest) = line.strip_prefix("/*") {
+                in_block = true;
+                line = rest;
+            } else {
+                break;
+            }
+        }
+        if !line.is_empty()
+            && !comment
+                .iter()
+                .any(|c| line.starts_with(c) || line == c.trim_end())
         {
             count += 1;
         }
@@ -378,6 +418,43 @@ mod tests {
         assert!(!out.contains("trailing note"), "{out}");
         assert!(!out.contains("gone:two"), "{out}");
         assert!(out.contains("a:b:1") && out.contains("c:d:2"), "{out}");
+    }
+
+    #[test]
+    fn a_block_comment_without_leading_stars_is_not_code() {
+        let go = "/*\nPackage calc adds numbers.\nIt has one function.\n*/\npackage calc\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n";
+        assert_eq!(code_lines(go, crate::lang::Lang::Go.comment_prefixes()), 4);
+        assert_eq!(loc(go, crate::lang::Lang::Go), 4);
+    }
+
+    #[test]
+    fn code_after_the_end_of_a_block_comment_still_counts() {
+        let prefixes = crate::lang::Lang::Java.comment_prefixes();
+        // Closing line with code; a one-line block with code; two blocks and then code.
+        assert_eq!(code_lines("/*\nnotes\n*/ int a = 1;\n", prefixes), 1);
+        assert_eq!(code_lines("/* note */ int a = 1;\n", prefixes), 1);
+        assert_eq!(code_lines("/* a */ /* b */ int a = 1;\n", prefixes), 1);
+        assert_eq!(
+            code_lines("/* a */ /* b\nmore\n*/ int a = 1;\n", prefixes),
+            1
+        );
+        // Nothing but comments.
+        assert_eq!(code_lines("/* a */\n/*\nb\n*/\n// c\n", prefixes), 0);
+    }
+
+    #[test]
+    fn a_block_comment_opens_only_at_the_start_of_a_line() {
+        let prefixes = crate::lang::Lang::Go.comment_prefixes();
+        // A `/*` in a string or after code opens nothing: the lines below stay code.
+        assert_eq!(code_lines("s := \"/*\"\nx := 1\ny := 2\n", prefixes), 3);
+        assert_eq!(code_lines("x := 1 /* note\ny := 2\n", prefixes), 2);
+    }
+
+    #[test]
+    fn the_star_style_block_comment_is_still_not_code() {
+        let prefixes = crate::lang::Lang::Java.comment_prefixes();
+        let text = "/**\n * Adds.\n *\n */\nint add() {}\n";
+        assert_eq!(code_lines(text, prefixes), 1);
     }
 
     #[test]
