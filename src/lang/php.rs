@@ -104,7 +104,8 @@ pub fn discover(root: &Path) -> Result<Workspace> {
             .map_or(String::new(), |(d, _)| d.to_string());
         if name == "composer.json" {
             let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            let (pkg_name, deps, dev, src) = composer(super::without_bom(&text));
+            let text = super::without_bom(&text);
+            let (pkg_name, deps, dev, src) = composer(text);
             packages.push(Package {
                 name: pkg_name.unwrap_or_else(|| {
                     if dir.is_empty() {
@@ -121,7 +122,7 @@ pub fn discover(root: &Path) -> Result<Workspace> {
                 dir,
                 deps,
                 dev_deps: dev,
-                namespaces: own_namespaces(&text),
+                namespaces: own_namespaces(text),
             });
         } else if name.ends_with(".php") {
             let is_test = name.ends_with("Test.php")
@@ -971,13 +972,16 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(
             root.join("composer.json"),
-            "\u{feff}{\"name\":\"acme/demo\",\"require\":{\"guzzlehttp/guzzle\":\"^7\"}}",
+            "\u{feff}{\"name\":\"acme/demo\",\"require\":{\"guzzlehttp/guzzle\":\"^7\"},\
+             \"autoload\":{\"psr-4\":{\"Acme\\\\\":\"src/\"}}}",
         )
         .unwrap();
         let workspace = discover(&root).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(workspace.packages[0].name, "acme/demo");
         assert_eq!(workspace.packages[0].deps, ["guzzlehttp/guzzle"]);
+        assert_eq!(workspace.packages[0].namespaces, ["Acme"]);
+        assert_eq!(workspace.packages[0].src_root, "src");
     }
 
     const SRC: &str = r#"<?php
