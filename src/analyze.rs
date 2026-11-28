@@ -774,7 +774,9 @@ fn score(u: usize, ctx: &Ctx) -> UnitReport {
             notes.push(format!("`{dep}` has no Rust equivalent."));
         }
         if unit.risks.contains_key(&Risk::DynamicCode) {
-            notes.push("Uses dynamic code (eval, new Function or computed imports).".into());
+            notes.push(
+                "Uses dynamic code (eval, code built at runtime or computed imports).".into(),
+            );
         }
         Status::Blocked
     } else if readiness < 50.0 || unit.parse_errors > 0 {
