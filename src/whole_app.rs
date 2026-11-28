@@ -106,6 +106,12 @@ fn read(root: &Path, file: &str) -> String {
     crate::lang::without_bom(&text).to_string()
 }
 
+/// Whether a .csproj (without its comments) sets `<OutputType>` to `Exe`; MSBuild reads the
+/// value without regard to case.
+fn output_type_is_exe(csproj: &str) -> bool {
+    Regex::new(r"(?i)<OutputType>\s*Exe\s*</OutputType>").is_ok_and(|re| re.is_match(csproj))
+}
+
 /// Entry points named by the manifests.
 fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     let mut out = Vec::new();
@@ -204,7 +210,9 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     }
     if lang == Lang::Csharp {
         for project in csproj_files(root) {
-            let text = read(root, &project);
+            // A commented-out `<OutputType>` or SDK is not the project's.
+            // A commented-out `<OutputType>` or SDK is not the project's.
+            let text = crate::lang::syntax::without_xml_comments(&read(root, &project));
             let dir = project
                 .rsplit_once('/')
                 .map_or(".".to_string(), |(d, _)| d.to_string());
@@ -221,7 +229,7 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
                     name: Some(name),
                     evidence: format!("`{project}` uses the web SDK"),
                 });
-            } else if text.contains("<OutputType>Exe</OutputType>") {
+            } else if output_type_is_exe(&text) {
                 out.push(EntryPoint {
                     kind: "cli",
                     path: dir,
@@ -676,6 +684,33 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, "cli.js");
         assert_eq!(entries[0].name.as_deref(), Some("demo"));
+    }
+
+    #[test]
+    fn a_csproj_output_type_is_read_without_case_and_without_comments() {
+        let kinds = |project: &str| {
+            let dir = repo(&[("Tool/Tool.csproj", project)]);
+            let found = manifest_entries(&dir, Lang::Csharp);
+            let _ = std::fs::remove_dir_all(&dir);
+            found.into_iter().map(|e| e.kind).collect::<Vec<_>>()
+        };
+        let project = |body: &str| {
+            format!(
+                r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>{body}</PropertyGroup></Project>"#
+            )
+        };
+        assert_eq!(kinds(&project("<OutputType>Exe</OutputType>")), ["cli"]);
+        assert_eq!(kinds(&project("<OutputType>exe</OutputType>")), ["cli"]);
+        assert_eq!(kinds(&project("<OutputType> EXE </OutputType>")), ["cli"]);
+        // Only in a comment: a library.
+        assert!(kinds(&project("<!-- <OutputType>Exe</OutputType> -->")).is_empty());
+        assert!(kinds(&project("<OutputType>Library</OutputType>")).is_empty());
+        // The web SDK named only in a comment is not a server either.
+        let commented_web =
+            r#"<Project Sdk="Microsoft.NET.Sdk"><!-- Microsoft.NET.Sdk.Web --></Project>"#;
+        assert!(kinds(commented_web).is_empty());
+        let web = r#"<Project Sdk="Microsoft.NET.Sdk.Web"></Project>"#;
+        assert_eq!(kinds(web), ["server"]);
     }
 
     #[test]
