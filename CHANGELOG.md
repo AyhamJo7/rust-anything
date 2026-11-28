@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `doctor`'s macOS fixes for `node`, `python3`, `java` and `javac` put the Homebrew formula on
+  `PATH` (`node@24` and `openjdk@21` are keg-only, `python@3.13` links only `python3.13`), as the
+  Ruby fix already did, so `doctor` finds the command after the fix (#982, #1013 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
