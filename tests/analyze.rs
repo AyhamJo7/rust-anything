@@ -180,6 +180,33 @@ fn a_unit_that_stays_in_the_original_still_counts_its_exports() {
 }
 
 #[test]
+fn the_exports_of_a_component_are_counted_from_its_script() {
+    let root = std::env::temp_dir().join(format!("ra-sfc-exports-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"name":"ui"}"#).unwrap();
+    std::fs::write(
+        root.join("src/Card.vue"),
+        "<template>\n  <div class=\"card\" :id=\"id\">{{ title }}</div>\n</template>\n\n\
+         <script lang=\"ts\">\nexport function label(a: number): string {\n  return String(a)\n}\n\
+         </script>\n",
+    )
+    .unwrap();
+    let report = analyze(&root).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    let exports: Vec<(&str, usize)> = report
+        .units
+        .iter()
+        .map(|u| (u.id.as_str(), u.exports))
+        .collect();
+    assert_eq!(
+        exports.iter().map(|(_, n)| n).sum::<usize>(),
+        1,
+        "{exports:?}"
+    );
+}
+
+#[test]
 fn picks_status_and_bridge() {
     let report = mini();
     let fs = unit(&report, "packages/a/src/fs.ts");

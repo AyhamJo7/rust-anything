@@ -370,11 +370,13 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
                     .count();
                 continue;
             }
-            for f in crate::bridge::ts_functions(root, file, &text, &types) {
+            // A component's markup is not TypeScript: count from its `<script>` blocks, as the scan does.
+            let code = crate::ts::script_of(file, &text);
+            for f in crate::bridge::ts_functions(root, file, &code, &types) {
                 exports += 1;
                 bridgeable += usize::from(crate::bridge::js_only_reason(&f, &types).is_none());
             }
-            for class in exported_classes(file, &text) {
+            for class in exported_classes(file, &code) {
                 exports += 1;
                 bridgeable +=
                     usize::from(crate::bridge::class_reason(&class, &types, true).is_none());
