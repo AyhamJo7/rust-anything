@@ -1128,7 +1128,11 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 module: module.as_deref(),
                 ignore_key_order: opt_bool(args, "ignore_key_order")?.unwrap_or(false),
                 node_args: &strings("node_args")?,
-                float_tolerance: opt_f64(args, "float_tolerance")?,
+                // Refused here, as `record` and the CLI do, not after the build check and the replay.
+                // Refused here, as `record` and the CLI do, not after the build check and the replay.
+                float_tolerance: opt_f64(args, "float_tolerance")?
+                    .map(crate::tolerance::check)
+                    .transpose()?,
             };
             let redact = opt_bool(args, "redact")?.unwrap_or(false);
             let mut d = match profile_arg(args)? {
@@ -2334,6 +2338,19 @@ mod tests {
             format!("{bad_tol:#}").contains("--float-tolerance"),
             "{bad_tol:#}"
         );
+        // `diff` refuses it before it builds or replays anything, with the words the CLI uses; the
+        // crate folder does not exist, so a late check would fail on that instead.
+        for bad in [json!(-1), json!(1), json!(2.5)] {
+            let err = call(
+                "diff",
+                &json!({ "crate": "/nonexistent-ra-crate", "float_tolerance": bad }),
+            )
+            .unwrap_err();
+            assert!(
+                format!("{err:#}").contains("--float-tolerance must be at least 0 and below 1"),
+                "float_tolerance {bad}: {err:#}"
+            );
+        }
         assert!(call("app_replay", &json!({ "repo": ".", "port": 70_000 })).is_err());
         assert!(call("app_record", &json!({ "repo": ".", "pace": -10 })).is_err());
         assert!(call("app_record", &json!({ "repo": ".", "ready_timeout": "30" })).is_err());
