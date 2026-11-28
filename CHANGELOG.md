@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- A napi crate gets `serde` in its `Cargo.toml` only when a function takes or returns JSON (the
-  crates that get `src/js.rs`); the binary wire needs `serde_json` alone, so a crate of number
-  and string functions no longer lists an unused `serde` (#976, #1008 by @AyhamJo7).
+- `bridge` no longer adds an unused `serde` to the `Cargo.toml` of a napi crate: `serde` is added
+  only when the crate has `src/js.rs` (a function takes or returns JSON, or the file is already
+  there); the binary wire needs `serde_json` alone. A `Cargo.toml` that already lists `serde` keeps
+  it (#976, #1008 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
