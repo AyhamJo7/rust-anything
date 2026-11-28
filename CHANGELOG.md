@@ -4,6 +4,10 @@
 
 - `analyze` reads a `package.json` that starts with a UTF-8 byte order mark, as npm does, instead
   of failing on it (#944, #954 by @m3lonxd).
+- The other readers of a manifest skip a leading byte order mark too: `--whole-app` read a
+  `package.json` with one as having no entry points, a `composer.json` with one gave a package
+  named after its folder and no dependencies, and the `bin` names and the package version
+  came out empty (#944, #959 by @AyhamJo7).
 - `app wire` and `app lift` keep the helper modules of `rust/app/src/units/mod.rs`: a
   `mod name;` line (with the attributes above it) that is not one of the units' glue modules
   used to be deleted when the file was rewritten, so glue that used a helper stopped compiling
