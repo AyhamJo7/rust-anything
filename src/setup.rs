@@ -620,10 +620,20 @@ pub fn text(r: &Report) -> String {
         (false, false) => ("Set up", "for"),
     };
     let names: Vec<&str> = r.agents.iter().map(|a| a.name()).collect();
-    out.push_str(&format!(
-        "{verb} rust-anything {prep} {}\n",
-        names.join(", ")
-    ));
+    // Nothing to change: it was already set up, and "Set up ..." would say it had just been done.
+    let already =
+        !r.remove && !r.changes.is_empty() && r.changes.iter().all(|c| c.action == "unchanged");
+    if already {
+        out.push_str(&format!(
+            "rust-anything is already set up for {}\n",
+            names.join(", ")
+        ));
+    } else {
+        out.push_str(&format!(
+            "{verb} rust-anything {prep} {}\n",
+            names.join(", ")
+        ));
+    }
     let width = r
         .agents
         .iter()
@@ -647,10 +657,11 @@ pub fn text(r: &Report) -> String {
             ));
         }
     }
+    // Only a file that was written needs the agents restarted to pick it up.
     if !r.dry_run
         && r.changes
             .iter()
-            .any(|c| c.action != "removed" && c.action != "absent")
+            .any(|c| c.action == "added" || c.action == "updated")
     {
         out.push_str(&format!(
             "\nThe agents run `{} {}`. Restart them, then ask, for example:\n  \
@@ -1077,6 +1088,50 @@ mod tests {
             again.changes
         );
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_setup_that_changed_nothing_says_so_and_does_not_ask_for_a_restart() {
+        let report = |actions: &[&'static str], remove: bool, dry_run: bool| Report {
+            command: PathBuf::from("/opt/bin/rust-anything"),
+            args: vec!["mcp".into()],
+            agents: vec![Agent::Cursor],
+            changes: actions
+                .iter()
+                .map(|&action| Change {
+                    agent: Agent::Cursor,
+                    file: PathBuf::from("mcp.json"),
+                    action,
+                    backup: None,
+                })
+                .collect(),
+            remove,
+            dry_run,
+        };
+        // A second run: every file already says what it should.
+        let again = text(&report(&["unchanged", "unchanged"], false, false));
+        assert!(
+            again.starts_with("rust-anything is already set up for Cursor\n"),
+            "{again}"
+        );
+        assert!(!again.contains("Restart them"), "{again}");
+        // A file that was written needs the agents restarted, alone or next to unchanged ones.
+        for actions in [&["added"][..], &["updated"], &["unchanged", "added"]] {
+            let first = text(&report(actions, false, false));
+            assert!(
+                first.starts_with("Set up rust-anything for Cursor\n"),
+                "{first}"
+            );
+            assert!(first.contains("Restart them"), "{first}");
+        }
+        // A dry run writes nothing, so it asks for no restart; a removal is not a setup.
+        assert!(!text(&report(&["added"], false, true)).contains("Restart them"));
+        let removal = text(&report(&["removed"], true, false));
+        assert!(
+            removal.starts_with("Removed rust-anything from Cursor\n"),
+            "{removal}"
+        );
+        assert!(!removal.contains("Restart them"), "{removal}");
     }
 
     #[test]
