@@ -121,7 +121,7 @@ pub fn report(opts: &Options) -> Result<Card> {
         .out
         .map_or_else(|| crate_dir.join("report"), Path::to_path_buf);
     std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
-    let mut card = Card {
+    let card = Card {
         schema: SCHEMA,
         crate_name: manifest.crate_name.clone(),
         unit: manifest.unit.clone(),
@@ -132,7 +132,9 @@ pub fn report(opts: &Options) -> Result<Card> {
         speedup: verdict.speedup,
         bench,
         fallback_cases,
-        enabled: crate::enable::is_enabled(&crate_dir).ok(),
+        enabled: switch_state(crate::enable::is_supported(&manifest), || {
+            crate::enable::is_enabled(&crate_dir)
+        })?,
         differences: diff.groups.iter().take(5).cloned().collect(),
         end_state: manifest.end_state,
         intended: crate::recording::known_diffs(&crate_dir)?
@@ -148,12 +150,21 @@ pub fn report(opts: &Options) -> Result<Card> {
         markdown: out.join("REPORT.md"),
         svg: out.join("card.svg"),
     };
-    card.enabled = card
-        .enabled
-        .filter(|_| crate::enable::is_supported(&manifest));
     std::fs::write(&card.svg, svg(&card))?;
     std::fs::write(&card.markdown, markdown(&card))?;
     Ok(card)
+}
+
+/// Whether `enable` has switched the unit on: `None` for a unit it cannot switch (the card says
+/// so), its state otherwise. A failure to read the state is an error, not `None`: that would show
+/// the "not switched by enable" label for a unit `enable` can switch.
+fn switch_state(supported: bool, read: impl FnOnce() -> Result<bool>) -> Result<Option<bool>> {
+    if !supported {
+        return Ok(None);
+    }
+    read()
+        .map(Some)
+        .context("reading whether the unit is switched on")
 }
 
 fn cases_per_function(crate_dir: &Path) -> BTreeMap<String, usize> {
@@ -580,6 +591,24 @@ mod tests {
         c.cases = 4;
         c.fallback_cases = 1;
         assert_eq!(fallback_percent(&c), "25.0%");
+    }
+
+    #[test]
+    fn an_unreadable_switch_state_is_an_error_not_the_unsupported_label() {
+        // A unit `enable` cannot switch: no state, and the state is not even read.
+        assert_eq!(
+            switch_state(false, || panic!("not read for an unsupported unit")).unwrap(),
+            None
+        );
+        // One it can: its state.
+        assert_eq!(switch_state(true, || Ok(true)).unwrap(), Some(true));
+        assert_eq!(switch_state(true, || Ok(false)).unwrap(), Some(false));
+        // A failed read must not become `None`, which the card words as "not switched by enable".
+        let err = switch_state(true, || anyhow::bail!("rust-anything.json changed")).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("reading whether the unit is switched on"),
+            "{err:#}"
+        );
     }
 
     #[test]
