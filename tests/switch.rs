@@ -270,6 +270,58 @@ fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
 }
 
 #[test]
+fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!(
+        "rust-anything-switch-kw-unencodable-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("grow.py"),
+        "def grow(items):\n    items.append('x')\n    return len(items)\n",
+    )
+    .unwrap();
+    let crate_dir = bridged(&root, "grow.py", "grow-rs", &[]);
+    let package = crate_dir.join("python/grow_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("__init__.py"),
+        "def grow(items):\n    return 99\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    // The caller's value can be read by the function but not iterated by the shadow's encoder: the
+    // shadow must still return the original's answer, and say what it could not show.
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import grow_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  class Items(list):\n    \
+                      def __iter__(self):\n        \
+                          raise RuntimeError('no iteration')\n\
+                  result = s.grow(items=Items())\n\
+                  print(json.dumps([result, seen]))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let out: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    assert_eq!(out[0], 1, "the original's answer: {out}");
+    assert_eq!(out[1].as_array().unwrap().len(), 1, "{out}");
+    assert_eq!(
+        out[1][0]["kwargs"],
+        serde_json::json!({ "items": { "$unencodable": "Items" } })
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn typescript_callers_get_rust_until_disabled() {
     if !common::have("node") {
         return;
