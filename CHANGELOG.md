@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The MCP tools refuse a list argument (`keep`, `batch`, `command`, `node_args`, `only`, `crates`
+  and the others) that is not an array of strings, naming the key: a plain string or a number used
+  to be dropped, so `"keep": "add"` bridged with nothing kept (#936, #970 by @AyhamJo7).
 - Tamil (`ta`) translation: `docs/README_TA.md`, localized how-it-works graphics
   (`docs/assets/how-it-works/ta-dark.svg`, `docs/assets/how-it-works/ta-light.svg`),
   `docs/translations.md` entry, and full website locale (`website/lib/locales.ts`,
