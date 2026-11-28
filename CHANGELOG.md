@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `setup` sets an agent up once when `--agent` names it twice (`--agent claude --agent claude`),
+  instead of naming it twice in the header and listing every file twice (#989, #999 by
+  @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
