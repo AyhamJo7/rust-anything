@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `bridge`, `profile` and `go` say `no folder /nope` for a folder that does not exist, as
+  `analyze`, `log` and `rules` do, instead of `resolving /nope: No such file or directory (os
+  error 2)` (#948, #966 by @AyhamJo7).
 - `analyze` reads a `package.json` that starts with a UTF-8 byte order mark, as npm does, instead
   of failing on it (#944, #954 by @m3lonxd).
 - `app wire` and `app lift` keep the helper modules of `rust/app/src/units/mod.rs`: a
