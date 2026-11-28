@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `gate` gives the `size` and `fmt` advice once, in the `fix:` line: the `size` detail ends after
+  its explanation, and a failed `fmt` no longer prints a bare "run `cargo fmt`" above the
+  `cargo fmt --manifest-path ...` fix, which names the crate (#977, #1007 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
