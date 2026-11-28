@@ -1310,10 +1310,7 @@ fn default_crate_name(stem: &str) -> String {
 
 pub fn bridge(opts: &Options) -> Result<Outcome> {
     let explicit_name = opts.name.as_deref().map(validate_crate_name).transpose()?;
-    let root = opts
-        .root
-        .canonical()
-        .with_context(|| format!("resolving {}", opts.root.display()))?;
+    let root = crate::walk::resolve_root(opts.root)?;
     let lang = opts
         .lang
         .unwrap_or_else(|| crate::lang::Lang::detect(&root));

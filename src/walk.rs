@@ -78,6 +78,20 @@ impl Canonical for Path {
     }
 }
 
+/// `root` as [`Canonical::canonical`] resolves it, or `no folder <root>` when it does not exist,
+/// the words `analyze`, `log` and `rules` use, instead of the operating system's error.
+pub fn resolve_root(root: &Path) -> anyhow::Result<PathBuf> {
+    use anyhow::Context;
+    if !root
+        .try_exists()
+        .with_context(|| format!("reading {}", root.display()))?
+    {
+        anyhow::bail!("no folder {}", root.display());
+    }
+    root.canonical()
+        .with_context(|| format!("resolving {}", root.display()))
+}
+
 /// The path a `file://` URL names, percent-decoded. On Windows the URL is `file:///C:/...`; when
 /// `root` is a drive path the slash before the drive letter is dropped so the path compares with
 /// it. Under a Unix root `/C:/repo` the slash is part of the path and stays.
@@ -158,6 +172,16 @@ pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_root_is_no_folder_not_an_os_error() {
+        let missing =
+            std::env::temp_dir().join(format!("ra-no-such-folder-{}", std::process::id()));
+        let message = format!("{:#}", resolve_root(&missing).unwrap_err());
+        assert_eq!(message, format!("no folder {}", missing.display()));
+        let here = std::env::temp_dir();
+        assert_eq!(resolve_root(&here).unwrap(), here.canonical().unwrap());
+    }
 
     fn files(root: &Path) -> Vec<String> {
         let mut out: Vec<String> = builder(root)

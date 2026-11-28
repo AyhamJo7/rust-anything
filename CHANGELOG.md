@@ -5,8 +5,24 @@
 - `analyze --whole-app` reads a `composer.json` `bin` written as a string (`"bin": "bin/demo"`)
   as one CLI entry point, as it does the array form; the app used to be planned as a library
   (#942, #964 by @AyhamJo7).
+- `bench` prints no overall speed and no "0 of 0 functions" when no function can be compared yet
+  (#946, #957 by @m3lonxd).
+- `bridge`, `profile` and `go` say `no folder /nope` for a folder that does not exist, as
+  `analyze`, `log` and `rules` do, instead of `resolving /nope: No such file or directory (os
+  error 2)` (#948, #966 by @AyhamJo7).
+- Lines inside a `/* ... */` block comment no longer count as code when they do not start with
+  `*` (a Go package doc, a license header), so `analyze`, `map` and `gate` report the size of a
+  unit without them; code after the closing `*/` still counts (#941, #965 by @AyhamJo7).
+- `diff`'s `N distinct differences in M cases` line counts every failing case, not only the 20 it
+  prints (#945, #956 by @m3lonxd).
+- `profile` says `0%` (and `"repo_pct": 0.0`) when no time is spent in the repository's code,
+  instead of `-0%` (#949, #955 by @m3lonxd).
 - `analyze` reads a `package.json` that starts with a UTF-8 byte order mark, as npm does, instead
   of failing on it (#944, #954 by @m3lonxd).
+- The other readers of a manifest skip a leading byte order mark too: `--whole-app` read a
+  `package.json` with one as having no entry points, a `composer.json` with one gave a package
+  named after its folder and no dependencies, and the `bin` names and the package version
+  came out empty (#944, #959 by @AyhamJo7).
 - `app wire` and `app lift` keep the helper modules of `rust/app/src/units/mod.rs`: a
   `mod name;` line (with the attributes above it) that is not one of the units' glue modules
   used to be deleted when the file was rewritten, so glue that used a helper stopped compiling

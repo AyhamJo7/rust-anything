@@ -12,7 +12,6 @@ use serde::Serialize;
 use crate::bridge::Manifest;
 use crate::lang::Lang;
 use crate::profile::{Hot, Report};
-use crate::walk::Canonical;
 
 pub const TASK: &str = "TASK.md";
 
@@ -291,10 +290,7 @@ pub fn go(opts: &Options) -> Result<Outcome> {
         }
     }
 
-    let root = opts
-        .root
-        .canonical()
-        .with_context(|| format!("resolving {}", opts.root.display()))?;
+    let root = crate::walk::resolve_root(opts.root)?;
     let lang = opts.lang.unwrap_or_else(|| Lang::detect(&root));
     let mut steps = Vec::new();
 
