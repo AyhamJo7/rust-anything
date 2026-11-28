@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The card (`card.svg`) says `not switched by enable` for a unit that `enable` cannot switch (Go,
+  C, Ruby and the others), as `REPORT.md` does, instead of `switched off`, which read as if the
+  port could be turned on (#979, #1009 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
