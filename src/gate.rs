@@ -237,7 +237,7 @@ fn size_check(crate_dir: &Path, manifest: &Manifest) -> Option<Check> {
             } else {
                 format!(
                     "; over {MAX_GROWTH}x usually means code a crate already provides, or a case \
-                     handled one by one: use the crates `analyze` lists and fold repeated code"
+                     handled one by one"
                 )
             }
         ),
@@ -1152,12 +1152,14 @@ pub fn rust_checks(crate_dir: &Path, target_dir: &Path) -> Vec<Check> {
     checks.push(Check {
         name: "fmt",
         passed: ok,
+        // The fix line (`cargo fmt --manifest-path ...`) is the advice: it names the crate, which
+        // a bare "run `cargo fmt`" does not when gate runs from another folder.
         detail: if ok {
             "formatted".into()
-        } else if fix.is_some() {
-            out
+        } else if out.trim().is_empty() {
+            "not formatted".into()
         } else {
-            format!("run `cargo fmt`\n{out}")
+            out
         },
         fix,
     });
@@ -1837,6 +1839,45 @@ mod tests {
                 .contains("1 line of Rust for 1 line of TypeScript/JavaScript"),
             "{}",
             check.detail
+        );
+    }
+
+    #[test]
+    fn a_failed_size_check_gives_its_advice_once_in_the_fix_line() {
+        let dir = crate::app::temp_dir("gate-size-advice").unwrap();
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(src_dir.join("add.ts"), "export const add = 1;\n").unwrap();
+        let big: String = (0..100)
+            .map(|i| format!("pub fn f{i}() -> i32 {{ {i} }}\n"))
+            .collect();
+        std::fs::write(src_dir.join("port.rs"), big).unwrap();
+        let manifest: crate::bridge::Manifest = serde_json::from_value(serde_json::json!({
+            "schema": crate::bridge::SCHEMA,
+            "root": dir,
+            "unit": "src",
+            "crate_name": "demo",
+            "kind": "napi",
+            "exports": [],
+        }))
+        .unwrap();
+        let mut check = super::size_check(&dir, &manifest).unwrap();
+        check.fix = super::fix_for(&check, &dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!check.passed, "{check:?}");
+        let text = super::text(&GateOutcome {
+            passed: false,
+            cases: None,
+            checks: vec![check],
+        });
+        // The detail ends after the explanation; the advice is the fix line, once.
+        let first = text.lines().next().unwrap();
+        assert!(first.ends_with("or a case handled one by one"), "{text}");
+        assert_eq!(text.matches("fold repeated code").count(), 1, "{text}");
+        assert!(
+            text.lines()
+                .any(|l| l.trim_start().starts_with("fix: use the crates")),
+            "{text}"
         );
     }
 
