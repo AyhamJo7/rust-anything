@@ -50,7 +50,9 @@ rust-anything app record . --effects http,smtp --effect-env WEBHOOK_URL=http-url
   URL, content type and body. HTTPS through the proxy is recorded as `CONNECT host:443` and refused,
   since the sink cannot read it: point HTTPS settings at the sink with `--effect-env` instead.
 - **`--effects smtp`** runs a local mail server (`SMTP_HOST`, `SMTP_PORT`, `RUST_ANYTHING_SMTP_SINK`)
-  that accepts everything, and records sender, recipients and the message.
+  that accepts everything, and records sender, recipients and the message. **`--effects smtp-raw`**
+  runs the same server but records the raw, unparsed MIME `DATA` instead of decoded headers and
+  parts; pass both (`--effects smtp,smtp-raw`) to get each case stored both ways.
 - **`--effect-env VAR=KIND`** points one of the app's own settings at a sink: `http-url`,
   `smtp-host`, `smtp-port` or `smtp-url`. Most apps read their webhook URL or mail host from a
   setting like this.

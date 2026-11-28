@@ -75,6 +75,8 @@ paths in what you commit. CI runs it on every file.
     the output matches.
   - `tests/mime.rs`: mail headers and parts decoded for recording, in windows-1252 and Latin-1.
   - `tests/fuzz.rs`: `fuzz` and `record --pin-clock`.
+  - `tests/audit.rs`: the audit log (`rust/audit.jsonl`) that `enable`/`disable` append to, and
+    what `log` and the MCP `log` tool read back from it.
   - `tests/sandbox.rs`: `record --sandbox` and `app record --sandbox` (no network, read-only
     source tree); skipped where bubblewrap or sandbox-exec cannot run.
   - `tests/profile.rs`: `profile` on real Python (cProfile) and Node (`--cpu-prof`) workloads.
