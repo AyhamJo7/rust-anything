@@ -458,7 +458,7 @@ pub fn svg(card: &Card) -> String {
 <rect x="96" y="360" width="{orig_w:.0}" height="14" rx="7" fill="#9e9e9e"/>
 <rect x="616" y="172" width="520" height="230" rx="20" fill="#fdf4ef" stroke="#f2b89a" stroke-width="3"/>
 <text x="648" y="218" font-size="26" font-weight="700" fill="#1a1a1a">Rust port</text>
-<text x="1104" y="218" font-size="17" fill="#666666" text-anchor="end">switched {state}</text>
+<text x="1104" y="218" font-size="17" fill="#666666" text-anchor="end">{state}</text>
 <text x="648" y="318" font-family="{mono}" font-size="64" font-weight="700" fill="#e8561a">{rust_t}</text>
 <rect x="648" y="360" width="{rust_w:.0}" height="14" rx="7" fill="#e8561a"/>
 <text x="600" y="460" font-size="28" fill="#1a1a1a" text-anchor="middle">{headline}: <tspan font-weight="700" fill="#e8561a">{speed}</tspan></text>
@@ -487,10 +487,12 @@ pub fn svg(card: &Card) -> String {
         rust_t = esc(&timing(rust)),
         orig_w = bar(orig),
         rust_w = bar(rust),
-        state = if card.enabled == Some(true) {
-            "on"
-        } else {
-            "off"
+        // A unit `enable` cannot switch (Go, C, Ruby, ...) is not "switched off": that would say
+        // it could be turned on. REPORT.md says the same words.
+        state = match card.enabled {
+            Some(true) => "switched on",
+            Some(false) => "switched off",
+            None => "not switched by enable",
         },
         speed = esc(&speed),
         crab = include_str!("card_crab.svg").trim(),
@@ -578,6 +580,26 @@ mod tests {
         c.cases = 4;
         c.fallback_cases = 1;
         assert_eq!(fallback_percent(&c), "25.0%");
+    }
+
+    #[test]
+    fn the_card_says_not_switched_for_a_unit_enable_cannot_switch() {
+        let state_of = |enabled: Option<bool>| {
+            let mut c = card();
+            c.enabled = enabled;
+            svg(&c)
+        };
+        // Go, C, Ruby and the others `enable` does not support are not "switched off": that
+        // reads as if they could be turned on, and REPORT.md says "not switched by `enable`".
+        let none = state_of(None);
+        assert!(none.contains("not switched by enable"), "no such label");
+        assert!(
+            !none.contains("switched off") && !none.contains("switched on"),
+            "the card says the unit is switched on or off"
+        );
+        // The units it can switch still show their state.
+        assert!(state_of(Some(true)).contains(">switched on<"));
+        assert!(state_of(Some(false)).contains(">switched off<"));
     }
 
     #[test]
