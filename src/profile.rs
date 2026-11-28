@@ -309,7 +309,7 @@ pub fn profile(root: &Path, command: &[String], lang: Option<Lang>) -> Result<Re
             "give the workload to run after `--`, e.g. `rust-anything profile . -- node bench.mjs`"
         );
     }
-    let root = crate::walk::resolve_root(root)?;
+    let root = crate::walk::resolve_workload_root(root, "profile")?;
     let lang = lang.unwrap_or_else(|| Lang::detect(&root));
     let work = std::env::temp_dir().join(format!("rust-anything-profile-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
@@ -2292,6 +2292,27 @@ pub fn markdown(r: &Report) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_file_as_the_root_is_refused_before_the_workload_runs() {
+        let dir = std::env::temp_dir().join(format!("ra-profile-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("package.json");
+        std::fs::write(&file, "{}").unwrap();
+        // The workload would be spawned with the file as its working directory, and fail as if
+        // `node` were missing.
+        let command = vec!["node".to_string(), "-e".to_string(), "1".to_string()];
+        let message = format!("{:#}", profile(&file, &command, None).unwrap_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            message,
+            format!(
+                "{} is a file; `profile` takes the folder of the repository",
+                file.display()
+            )
+        );
+    }
 
     #[test]
     fn a_missing_folder_is_no_folder_not_an_os_error() {

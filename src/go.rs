@@ -290,7 +290,7 @@ pub fn go(opts: &Options) -> Result<Outcome> {
         }
     }
 
-    let root = crate::walk::resolve_root(opts.root)?;
+    let root = crate::walk::resolve_workload_root(opts.root, "go")?;
     let lang = opts.lang.unwrap_or_else(|| Lang::detect(&root));
     let mut steps = Vec::new();
 

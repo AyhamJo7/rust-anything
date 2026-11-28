@@ -92,6 +92,19 @@ pub fn resolve_root(root: &Path) -> anyhow::Result<PathBuf> {
         .with_context(|| format!("resolving {}", root.display()))
 }
 
+/// [`resolve_root`] for a command that runs a workload in the folder: a file as the root would
+/// become the workload's working directory, and the spawn would fail with an error that reads as
+/// if the interpreter were missing.
+pub fn resolve_workload_root(root: &Path, command: &str) -> anyhow::Result<PathBuf> {
+    let resolved = resolve_root(root)?;
+    anyhow::ensure!(
+        resolved.is_dir(),
+        "{} is a file; `{command}` takes the folder of the repository",
+        root.display()
+    );
+    Ok(resolved)
+}
+
 /// The path a `file://` URL names, percent-decoded. On Windows the URL is `file:///C:/...`; when
 /// `root` is a drive path the slash before the drive letter is dropped so the path compares with
 /// it. Under a Unix root `/C:/repo` the slash is part of the path and stays.
@@ -172,6 +185,30 @@ pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_workload_root_that_is_a_file_is_refused_by_name() {
+        let dir = std::env::temp_dir().join(format!("ra-workload-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("package.json");
+        std::fs::write(&file, "{}").unwrap();
+        for command in ["profile", "go"] {
+            let message = format!("{:#}", resolve_workload_root(&file, command).unwrap_err());
+            assert_eq!(
+                message,
+                format!(
+                    "{} is a file; `{command}` takes the folder of the repository",
+                    file.display()
+                )
+            );
+        }
+        assert_eq!(
+            resolve_workload_root(&dir, "profile").unwrap(),
+            dir.canonical().unwrap()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_missing_root_is_no_folder_not_an_os_error() {
