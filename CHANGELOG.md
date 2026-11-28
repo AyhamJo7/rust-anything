@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The skill's step 4 and the Shadow row of `docs/how-it-works.md` say that PHP, C#, PowerShell and
+  Swift have no shadow module, as `shadow` itself does (#927, #1018 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
