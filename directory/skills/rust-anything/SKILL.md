@@ -26,7 +26,7 @@ Rust, and the traps that made recorded cases differ.
 
 Tools: the `rust-anything` CLI, or the same steps as MCP tools (`rust-anything mcp`): `go`,
 `profile`, `analyze`, `bridge`, `refresh`, `record`, `build`, `diff`, `bench`, `shadow`, `gate`,
-`enable`, `disable`, `report`, `rules`, and for a whole app `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift`, `app_drift`.
+`enable`, `disable`, `report`, `rules`, `fuzz`, `map`, `log`, `package`, and for a whole app `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift`, `app_drift`.
 If the MCP tools are not available, use the CLI; if `rust-anything` is not installed, ask the user
 to install it (`cargo install rust-anything`) and run
 `rust-anything setup`, then restart the agent. When a step fails because a runtime, the agent
@@ -63,7 +63,8 @@ rust-anything profile <repo> -- node bench.mjs      # or: python3 bench.py, ruby
 ```
 
 It runs a real workload under the runtime's own profiler and lists hot functions with their
-callers and advice. Go profiles only through `go test`; C is not supported (use `perf`).
+callers and advice. Go profiles only through `go test`. C, Kotlin, PHP, C#, PowerShell and Swift
+are not supported: `profile` refuses them and names the profiler to use instead (`perf` for C).
 
 - A small function called once per item is **not** worth porting alone: one call into Rust costs
   more than its work, and JITs (V8, the JVM, Go) run it in nanoseconds. Port it together with its
@@ -161,7 +162,7 @@ Close the batch when done in Go and Java (finalizers are only a fallback).
   Java) the port itself must be fast: handle ASCII without Unicode tables, build each result in one
   pre-sized `String`, avoid intermediate copies. Keep `diff` passing.
 - Items and other arguments: numbers, booleans and strings (Ruby: any value); results: numbers,
-  booleans or strings. Not for C.
+  booleans or strings. Not for C, PHP, C#, PowerShell or Swift: `bridge --batch` refuses them.
 - Batch crates allocate with mimalloc, which is built from C. Pass `--allocator rusty_alloc` to
   `bridge` if the target has no C compiler.
 
@@ -210,7 +211,9 @@ rust-anything shadow <crate>                   # drop-in with the original's API
 
 Load the shadow where the app loaded the original. `RUST_ANYTHING_MODE=shadow` (default) returns the
 original's results and reports Rust mismatches; `new` switches to Rust; `old` turns Rust off.
-The public API does not change.
+The public API does not change. PHP, C#, PowerShell and Swift have no shadow module: `shadow`
+refuses them and names what to do instead once `diff` passes (require or compile the generated
+wrapper in place of the original; for PowerShell, `enable`).
 
 For TS/JS, Python and PowerShell, `rust-anything enable <crate>` switches a gated unit on in place instead: one
 marked block in the original files rebinds its functions to Rust for every caller.

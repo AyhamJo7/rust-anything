@@ -57,8 +57,10 @@ pub enum Bridge {
     CAbi,
     /// Go through cgo over a C ABI.
     Cgo,
-    /// Ruby through Fiddle over a C ABI.
-    Fiddle,
+    /// Ruby through a magnus native extension. `--json` keeps the value `fiddle`, which the
+    /// bridge was called before it generated magnus crates, so readers of it keep working.
+    #[serde(rename = "fiddle")]
+    Magnus,
     Jni,
     /// PHP through its FFI extension over a C ABI.
     PhpFfi,
@@ -78,7 +80,7 @@ impl Bridge {
             Self::Pyo3 => "PyO3",
             Self::CAbi => "C ABI",
             Self::Cgo => "cgo",
-            Self::Fiddle => "Fiddle (C ABI)",
+            Self::Magnus => "magnus",
             Self::Jni => "JNI",
             Self::PhpFfi => "PHP FFI (C ABI)",
             Self::DotnetFfi => "P/Invoke (C ABI)",
@@ -94,7 +96,7 @@ impl Bridge {
             Lang::Python => Self::Pyo3,
             Lang::C => Self::CAbi,
             Lang::Go => Self::Cgo,
-            Lang::Ruby => Self::Fiddle,
+            Lang::Ruby => Self::Magnus,
             Lang::Java | Lang::Kotlin => Self::Jni,
             Lang::Php => Self::PhpFfi,
             Lang::Csharp => Self::DotnetFfi,
@@ -445,9 +447,18 @@ fn build(
     let workspace_names: HashSet<&str> = ws.packages.iter().map(|p| p.name.as_str()).collect();
     let alias_cache: std::cell::RefCell<HashMap<String, crate::ts::tsconfig::PathAliases>> =
         std::cell::RefCell::new(HashMap::new());
+    // Every import of a run asks the same questions of the same file paths: answer them once.
+    let resolve_cache = crate::lang::ResolveCache::default();
     let classify = |from: &str, spec: &str| -> Target {
         if lang != Lang::Ts {
-            return match crate::lang::resolve(lang, from, spec, &file_index, ws) {
+            return match crate::lang::resolve_cached(
+                lang,
+                from,
+                spec,
+                &file_index,
+                ws,
+                &resolve_cache,
+            ) {
                 crate::lang::Resolution::File(i) => Target::File(i),
                 crate::lang::Resolution::External(name) => Target::External(name),
                 crate::lang::Resolution::Stdlib => Target::Platform,
@@ -776,7 +787,9 @@ fn score(u: usize, ctx: &Ctx) -> UnitReport {
             notes.push(format!("`{dep}` has no Rust equivalent."));
         }
         if unit.risks.contains_key(&Risk::DynamicCode) {
-            notes.push("Uses dynamic code (eval, new Function or computed imports).".into());
+            notes.push(
+                "Uses dynamic code (eval, code built at runtime or computed imports).".into(),
+            );
         }
         Status::Blocked
     } else if readiness < 50.0 || unit.parse_errors > 0 {

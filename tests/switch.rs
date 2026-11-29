@@ -144,6 +144,47 @@ fn python_callers_get_rust_until_disabled() {
 }
 
 #[test]
+fn enabling_a_unit_that_is_already_on_says_so_and_the_log_does_not_show_a_second_switch() {
+    if common::python().is_none() {
+        return;
+    }
+    let root = scratch("already-on", "go-fuzzy");
+    let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
+    let package = crate_dir.join("python/dedupe_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("__init__.py"),
+        "def dedupe(names, limit):\n    return []\n",
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    // `--force` skips the build and the diff: only the switch itself is under test.
+    let enable_it = || {
+        let mut cmd = Command::new(bin);
+        cmd.args(["enable", "--force"]).arg(&crate_dir);
+        run(&mut cmd)
+    };
+    let first = enable_it();
+    assert!(first.contains("On: dedupe runs in Rust"), "{first}");
+    let written = std::fs::read(root.join("fuzzy.py")).unwrap();
+
+    let second = enable_it();
+    assert!(
+        second.contains("dedupe-rs was already on; nothing changed"),
+        "{second}"
+    );
+    assert!(!second.contains("On: "), "{second}");
+    assert_eq!(std::fs::read(root.join("fuzzy.py")).unwrap(), written);
+
+    let mut cmd = Command::new(bin);
+    cmd.args(["log"]).arg(&root);
+    let log = run(&mut cmd);
+    assert!(log.contains("switched on, FORCED"), "{log}");
+    assert!(log.contains("switched on (it was already on)"), "{log}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn typescript_callers_get_rust_until_disabled() {
     if !common::have("node") {
         return;
@@ -614,4 +655,239 @@ fn enable_on_a_go_crate_says_use_the_shadow_module_before_any_build() {
         assert!(!stderr.contains("recorded cases match"), "{stderr}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_python_shadow_reports_the_keyword_arguments_of_a_mismatching_call() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = scratch("shadow-kwargs", "go-fuzzy");
+    let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
+    let package = crate_dir.join("python/dedupe_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    // A port that answers differently from the original, so every call is a mismatch.
+    std::fs::write(
+        package.join("__init__.py"),
+        "def dedupe(names, limit):\n    return [[\"from rust\"]]\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import dedupe_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  s.dedupe(['ab', 'ac'], limit=1)\n\
+                  s.dedupe(['ab', 'ac'], 1)\n\
+                  print(json.dumps(seen))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    let reports = reports.as_array().unwrap();
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    // Called with a keyword: the report shows it, so the call can be replayed.
+    assert_eq!(reports[0]["args"], serde_json::json!([["ab", "ac"]]));
+    assert_eq!(reports[0]["kwargs"], serde_json::json!({ "limit": 1 }));
+    // Called by position: no `kwargs` key at all.
+    assert_eq!(reports[1]["args"], serde_json::json!([["ab", "ac"], 1]));
+    assert!(reports[1].get("kwargs").is_none(), "{:?}", reports[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_python_shadow_reports_keyword_arguments_of_methods_and_constructors_too() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = scratch("shadow-kwargs-class", "python");
+    let crate_dir = bridged(&root, "src/textkit/stack.py", "stack-rs", &[]);
+    let package = crate_dir.join("python/stack_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    // A port that refuses a capacity of 10 and answers `push` differently.
+    std::fs::write(
+        package.join("__init__.py"),
+        "class Stack:\n    def __init__(self, capacity=8):\n        if capacity > 5:\n            \
+         raise ValueError('too big')\n\n    def push(self, item):\n        return 99\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import stack_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  s.Stack(capacity=10)\n\
+                  s.Stack(capacity=3).push(item='x')\n\
+                  print(json.dumps(seen))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    let reports = reports.as_array().unwrap();
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    assert_eq!(reports[0]["fn"], "Stack constructor");
+    assert_eq!(reports[0]["kwargs"], serde_json::json!({ "capacity": 10 }));
+    assert_eq!(reports[1]["fn"], "Stack.push");
+    assert_eq!(reports[1]["kwargs"], serde_json::json!({ "item": "x" }));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!(
+        "rust-anything-switch-kw-mutate-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    // An original that changes the list it is given: the report must still show the input.
+    std::fs::write(
+        root.join("grow.py"),
+        "def grow(items):\n    items.append('x')\n    return len(items)\n",
+    )
+    .unwrap();
+    let crate_dir = bridged(&root, "grow.py", "grow-rs", &[]);
+    let package = crate_dir.join("python/grow_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("__init__.py"),
+        "def grow(items):\n    return 99\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import grow_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  s.grow(items=[])\n\
+                  print(json.dumps(seen))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    assert_eq!(reports.as_array().unwrap().len(), 1, "{reports}");
+    // `[]` as it was passed in, not `["x"]` as the original left it.
+    assert_eq!(reports[0]["kwargs"], serde_json::json!({ "items": [] }));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!(
+        "rust-anything-switch-kw-unencodable-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("grow.py"),
+        "def grow(items):\n    items.append('x')\n    return len(items)\n",
+    )
+    .unwrap();
+    let crate_dir = bridged(&root, "grow.py", "grow-rs", &[]);
+    let package = crate_dir.join("python/grow_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("__init__.py"),
+        "def grow(items):\n    return 99\n",
+    )
+    .unwrap();
+    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    // The caller's value can be read by the function but not iterated by the shadow's encoder: the
+    // shadow must still return the original's answer, and say what it could not show.
+    let script = "import json, sys\n\
+                  sys.path.insert(0, sys.argv[1])\n\
+                  import grow_shadow as s\n\
+                  seen = []\n\
+                  s.on_mismatch(seen.append)\n\
+                  class Items(list):\n    \
+                      def __iter__(self):\n        \
+                          raise RuntimeError('no iteration')\n\
+                  result = s.grow(items=Items())\n\
+                  print(json.dumps([result, seen]))\n";
+    let mut cmd = Command::new(python);
+    cmd.args(["-c", script])
+        .arg(shadow.path.parent().unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("RUST_ANYTHING_MODE");
+    let out: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
+    assert_eq!(out[0], 1, "the original's answer: {out}");
+    assert_eq!(out[1].as_array().unwrap().len(), 1, "{out}");
+    assert_eq!(
+        out[1][0]["kwargs"],
+        serde_json::json!({ "items": { "$unencodable": "Items" } })
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
+    if !common::have("ruby") {
+        return;
+    }
+    let root = scratch("ruby-shadow-out", "ruby");
+    let crate_dir = bridged(&root, "lib/textkit/nums.rb", "nums-rs", &[]);
+    // `build` puts the extension in `<crate>/ruby`; a plain Ruby file stands in for it.
+    let ruby_dir = crate_dir.join("ruby");
+    std::fs::create_dir_all(&ruby_dir).unwrap();
+    std::fs::write(
+        ruby_dir.join("nums_rs_native.rb"),
+        "module RustAnythingNativeNumsRs\n  def self.method_missing(_name, *_args)\n    4\n  end\n\n  \
+         def self.respond_to_missing?(*)\n    true\n  end\nend\n",
+    )
+    .unwrap();
+    let original = root.join("lib/textkit/nums.rb");
+    let load = |shadow: &Path| {
+        let mut cmd = Command::new("ruby");
+        cmd.args([
+            "-e",
+            "require ARGV[0]; require ARGV[1]; puts Textkit::Nums.page_count(10, 3)",
+        ])
+        .arg(&original)
+        .arg(shadow)
+        .env_remove("RUST_ANYTHING_MODE");
+        run(&mut cmd)
+    };
+
+    let native_line = |shadow: &Path| {
+        std::fs::read_to_string(shadow)
+            .unwrap()
+            .lines()
+            .find(|l| l.starts_with("require_relative"))
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // The default place, next to the extension: the name alone, as before.
+    let default = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    assert_eq!(
+        native_line(&default.path),
+        "require_relative \"nums_rs_native\""
+    );
+    assert_eq!(load(&default.path), "4");
+
+    // Anywhere else: where the extension is, from the shadow's own folder.
+    let elsewhere = root.join("elsewhere/nums_shadow.rb");
+    let out = rust_anything::shadow::shadow(&crate_dir, Some(&elsewhere)).unwrap();
+    assert_eq!(
+        native_line(&out.path),
+        "require_relative \"../rust/nums-rs/ruby/nums_rs_native\""
+    );
+    assert_eq!(load(&out.path), "4");
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -308,12 +308,16 @@ fn status_name(status: Status) -> &'static str {
 }
 
 pub fn markdown(map: &PortMap) -> String {
+    markdown_with(map, Path::new("."), true)
+}
+
+pub fn markdown_with(map: &PortMap, repo: &Path, written: bool) -> String {
     let mut out = String::new();
-    let _ = render(&mut out, map);
+    let _ = render(&mut out, map, repo, written);
     out
 }
 
-fn render(out: &mut String, map: &PortMap) -> std::fmt::Result {
+fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::fmt::Result {
     let name = map.root.file_name().map_or_else(
         || map.root.display().to_string(),
         |n| n.to_string_lossy().into(),
@@ -492,11 +496,23 @@ fn render(out: &mut String, map: &PortMap) -> std::fmt::Result {
             writeln!(out)?;
         }
     }
-    writeln!(
-        out,
-        "Regenerate with `rust-anything map --write`. Commit this file: when the original changes \
-         upstream, the next map marks every port whose recording it outdated."
-    )
+    let cmd = format!(
+        "rust-anything map{} --write",
+        crate::app::cli_root_arg(repo)
+    );
+    if written {
+        writeln!(
+            out,
+            "Regenerate with `{cmd}`. Commit this file: when the original changes \
+             upstream, the next map marks every port whose recording it outdated."
+        )
+    } else {
+        writeln!(
+            out,
+            "Write `{MAP_FILE}` with `{cmd}`: when the original changes \
+             upstream, the next map marks every port whose recording it outdated."
+        )
+    }
 }
 
 fn list(items: &[String]) -> String {
@@ -588,6 +604,28 @@ mod tests {
         assert!(
             !text.contains("Every unit `analyze` found has a port."),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn footer_names_passed_root_and_omits_commit_claim_on_stdout() {
+        let map = empty_map();
+        let stdout_footer = markdown_with(&map, Path::new("tests/fixtures/mini"), false);
+        assert!(
+            stdout_footer.contains("`rust-anything map tests/fixtures/mini --write`"),
+            "{stdout_footer}"
+        );
+        assert!(
+            !stdout_footer.contains("Commit this file"),
+            "{stdout_footer}"
+        );
+
+        let written_footer = markdown_with(&map, Path::new("my repo"), true);
+        assert!(
+            written_footer.contains(
+                "Regenerate with `rust-anything map 'my repo' --write`. Commit this file:"
+            ),
+            "{written_footer}"
         );
     }
 }

@@ -1,6 +1,6 @@
 //! The Ruby side of record, build, diff and bench. A generated driver calls the module
-//! functions by name: with the original files loaded to record, and with the Fiddle wrapper
-//! over the Rust library loaded to diff.
+//! functions by name: with the original files loaded to record, and with the wrapper over the
+//! Rust magnus extension loaded to diff.
 
 use crate::walk::Canonical;
 use std::path::{Path, PathBuf};
