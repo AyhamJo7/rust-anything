@@ -152,3 +152,52 @@ fn links_between_skill_files_resolve() {
     }
     assert!(broken.is_empty(), "{broken:?}");
 }
+
+/// The names of the tools `rust-anything mcp` lists.
+fn mcp_tool_names() -> Vec<String> {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+"#,
+        )
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .find(|m| m["id"] == 2)
+        .expect("tools/list answered")["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn the_skill_names_every_tool_the_mcp_server_lists() {
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let names = mcp_tool_names();
+    assert!(names.len() > 20, "tools/list gave {names:?}");
+    let missing: Vec<&String> = names
+        .iter()
+        .filter(|n| !skill.contains(&format!("`{n}`")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "SKILL.md does not name these MCP tools: {missing:?}"
+    );
+}

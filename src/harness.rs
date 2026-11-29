@@ -242,7 +242,7 @@ pub(crate) fn generate_cases_salted(
     if let Some(path) = opts.inputs.filter(|_| salt == 0) {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        for (i, line) in text
+        for (i, line) in crate::lang::without_bom(&text)
             .lines()
             .enumerate()
             .filter(|(_, l)| !l.trim().is_empty())
@@ -264,6 +264,32 @@ pub(crate) fn generate_cases_salted(
                         unknown_class(manifest, class)
                     );
                 };
+                // The drivers read `ctor` and `calls` as arrays; a line without them would record
+                // the driver's own error as if the original had thrown it.
+                if !case["ctor"].is_array() {
+                    bail!(
+                        "{}:{}: \"ctor\" must be an array of constructor arguments",
+                        path.display(),
+                        i + 1
+                    );
+                }
+                let Some(calls) = case["calls"].as_array() else {
+                    bail!(
+                        "{}:{}: \"calls\" must be an array of {{\"method\": name, \"args\": [..]}} calls",
+                        path.display(),
+                        i + 1
+                    );
+                };
+                for (n, call) in calls.iter().enumerate() {
+                    let named = call["method"].as_str().is_some_and(|m| !m.is_empty());
+                    if !named || !call["args"].is_array() {
+                        bail!(
+                            "{}:{}: \"calls\"[{n}] must be {{\"method\": name, \"args\": [..]}}",
+                            path.display(),
+                            i + 1
+                        );
+                    }
+                }
                 case["module"] = Value::String(module_for(&c.file)?);
                 cases.push(case);
                 continue;
