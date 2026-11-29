@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The FAQ's runtime table lists Swift 5.9+ (`swiftc`) and its error table has a Swift row: a
+  port's `Err("Type: message")` is thrown as `<Crate>Error` with `typeName` and `message`
+  (#930, #1021 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
