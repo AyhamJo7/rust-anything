@@ -318,6 +318,46 @@ fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
         out[1][0]["kwargs"],
         serde_json::json!({ "items": { "$unencodable": "Items" } })
     );
+}
+
+#[test]
+fn enabling_a_unit_that_is_already_on_says_so_and_the_log_does_not_show_a_second_switch() {
+    if common::python().is_none() {
+        return;
+    }
+    let root = scratch("already-on", "go-fuzzy");
+    let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
+    let package = crate_dir.join("python/dedupe_rs");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("__init__.py"),
+        "def dedupe(names, limit):\n    return []\n",
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    // `--force` skips the build and the diff: only the switch itself is under test.
+    let enable_it = || {
+        let mut cmd = Command::new(bin);
+        cmd.args(["enable", "--force"]).arg(&crate_dir);
+        run(&mut cmd)
+    };
+    let first = enable_it();
+    assert!(first.contains("On: dedupe runs in Rust"), "{first}");
+    let written = std::fs::read(root.join("fuzzy.py")).unwrap();
+
+    let second = enable_it();
+    assert!(
+        second.contains("dedupe-rs was already on; nothing changed"),
+        "{second}"
+    );
+    assert!(!second.contains("On: "), "{second}");
+    assert_eq!(std::fs::read(root.join("fuzzy.py")).unwrap(), written);
+
+    let mut cmd = Command::new(bin);
+    cmd.args(["log"]).arg(&root);
+    let log = run(&mut cmd);
+    assert!(log.contains("switched on, FORCED"), "{log}");
+    assert!(log.contains("switched on (it was already on)"), "{log}");
     std::fs::remove_dir_all(root).unwrap();
 }
 
