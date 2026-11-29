@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `analyze` resolves Python imports from lookups built once per run instead of scanning every
+  file path for each import: a repository of about 9,000 Python files went from 153 s to 16 s in a
+  release build, with identical output (#1030, #1031 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
