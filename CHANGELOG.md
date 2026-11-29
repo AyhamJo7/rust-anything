@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `record --inputs`, `app record --inputs` and `known-diffs.jsonl` skip a UTF-8 byte order mark at
+  the start of the file instead of failing with `expected value at line 1 column 1`
+  (#1022, #1023 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
