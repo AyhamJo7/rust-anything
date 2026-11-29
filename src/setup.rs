@@ -228,7 +228,7 @@ pub fn home() -> Result<PathBuf> {
 }
 
 pub fn setup(opts: &Options) -> Result<Report> {
-    let agents: Vec<Agent> = if opts.agents.is_empty() {
+    let mut agents: Vec<Agent> = if opts.agents.is_empty() {
         Agent::ALL
             .into_iter()
             .filter(|a| a.present(opts.home))
@@ -236,6 +236,14 @@ pub fn setup(opts: &Options) -> Result<Report> {
     } else {
         opts.agents.clone()
     };
+    // `--agent` is repeatable, and naming an agent twice is not setting it up twice: keep each at
+    // the place where it first appears.
+    let mut seen = Vec::new();
+    agents.retain(|agent| {
+        let first = !seen.contains(agent);
+        seen.push(*agent);
+        first
+    });
     if agents.is_empty() {
         bail!(
             "no coding agent found (looked for ~/.claude, ~/.codex, ~/.cursor, ~/.gemini, ~/.config/opencode and their commands); \
@@ -683,6 +691,30 @@ mod tests {
             dry_run: false,
             backup: true,
         }
+    }
+
+    #[test]
+    fn an_agent_named_twice_is_set_up_once_in_the_order_it_first_appears() {
+        let home = temp_home("repeated-agent");
+        let mut options = opts(
+            &home,
+            vec![Agent::Cursor, Agent::Claude, Agent::Cursor, Agent::Claude],
+        );
+        options.dry_run = true;
+        let r = setup(&options).unwrap();
+        assert_eq!(r.agents, [Agent::Cursor, Agent::Claude]);
+        // One server change for each agent, and one skill for each agent that has a skill folder.
+        let once = setup(&Options {
+            agents: vec![Agent::Cursor, Agent::Claude],
+            dry_run: true,
+            ..opts(&home, vec![])
+        })
+        .unwrap();
+        assert_eq!(r.changes.len(), once.changes.len());
+        let files: Vec<&PathBuf> = r.changes.iter().map(|c| &c.file).collect();
+        let unique: std::collections::HashSet<&&PathBuf> = files.iter().collect();
+        assert_eq!(unique.len(), files.len(), "a file appears twice: {files:?}");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
