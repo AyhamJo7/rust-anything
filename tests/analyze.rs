@@ -1424,6 +1424,20 @@ fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
             (
                 "lib/tiny/calc.rb",
                 "module Tiny\n  def self.add(a, b)\n    a + b\n  end\nend\n",
+}
+
+#[test]
+fn the_plan_of_a_ruby_gem_with_dynamic_regex_and_eval_does_not_talk_about_javascript() {
+    let root = scratch(
+        "ruby-dynamic",
+        &[
+            (
+                "matcher.gemspec",
+                "Gem::Specification.new { |s| s.name = 'matcher' }\n",
+            ),
+            (
+                "lib/matcher.rb",
+                "module Matcher\n  def self.find(pattern, text)\n    Regexp.new(pattern).match(text)\n  end\n\n  def self.run(code)\n    eval(code)\n  end\nend\n",
             ),
         ],
     );
@@ -1441,5 +1455,20 @@ fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
     // `--json` readers keyed on the old value keep working.
     let json = serde_json::to_value(ruby).unwrap();
     assert_eq!(json["bridge"], "fiddle", "{json}");
+    }
+
+    #[test]
+    let risks: Vec<Risk> = report
+        .units
+        .iter()
+        .flat_map(|u| u.risks.iter().map(|r| r.risk))
+        .collect();
+    assert!(risks.contains(&Risk::DynamicRegex), "{risks:?}");
+    assert!(risks.contains(&Risk::DynamicCode), "{risks:?}");
+    let plan = rust_anything::report::markdown(&report, "plan");
+    assert!(plan.contains("Regexes built at runtime"), "{plan}");
+    for js in ["JS", "new Function"] {
+        assert!(!plan.contains(js), "`{js}` in a Ruby plan:\n{plan}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -167,33 +167,53 @@ pub struct JsOnly {
     pub reason: String,
 }
 
-/// Whether values of the local type `name` can hold functions: the type has a function or
-/// method member, or extends or mentions a type that does.
-fn has_functions(name: &str, local_types: &[LocalType], seen: &mut Vec<String>) -> bool {
-    if seen.iter().any(|s| s == name) {
-        return false;
+/// The local types by name, so that following a type's mentions is a lookup, not a scan of every
+/// type in scope (a file importing generated code can have thousands).
+struct TypesByName<'a> {
+    by_name: std::collections::HashMap<&'a str, &'a LocalType>,
+}
+
+impl<'a> TypesByName<'a> {
+    /// The first type of each name, which is the one a linear search finds.
+    fn new(types: &'a [LocalType]) -> Self {
+        let mut by_name = std::collections::HashMap::new();
+        for t in types {
+            by_name.entry(t.name.as_str()).or_insert(t);
+        }
+        Self { by_name }
     }
-    seen.push(name.to_string());
-    let Some(t) = local_types.iter().find(|t| t.name == name) else {
-        return false;
-    };
-    let text = &t.text;
-    let method = text.lines().skip(1).any(|l| {
-        let l = l.trim().trim_start_matches("readonly ");
-        l.contains('(')
-            && l.split('(').next().is_some_and(|head| {
-                !head.is_empty()
-                    && head
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_' || c == '?')
-            })
-    });
-    if text.contains("=>") || method {
-        return true;
+
+    /// Whether values of the local type `name` can hold functions: the type has a function or
+    /// method member, or extends or mentions a type that does.
+    fn has_functions(&self, name: &str) -> bool {
+        self.walk(name, &mut std::collections::HashSet::new())
     }
-    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-        .filter(|w| !w.is_empty() && *w != name)
-        .any(|w| has_functions(w, local_types, seen))
+
+    fn walk<'s>(&'s self, name: &'s str, seen: &mut std::collections::HashSet<&'s str>) -> bool {
+        if !seen.insert(name) {
+            return false;
+        }
+        let Some(t) = self.by_name.get(name) else {
+            return false;
+        };
+        let text = &t.text;
+        let method = text.lines().skip(1).any(|l| {
+            let l = l.trim().trim_start_matches("readonly ");
+            l.contains('(')
+                && l.split('(').next().is_some_and(|head| {
+                    !head.is_empty()
+                        && head
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || c == '_' || c == '?')
+                })
+        });
+        if text.contains("=>") || method {
+            return true;
+        }
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .filter(|w| !w.is_empty() && *w != name)
+            .any(|w| self.walk(w, seen))
+    }
 }
 
 /// The exported functions of a TS/JS `file` with the types `bridge` judges them by: a sibling
@@ -260,6 +280,7 @@ pub fn js_only_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<Strin
             .map(str::to_string)
             .collect()
     };
+    let mut by_name: Option<TypesByName> = None;
     for t in &types {
         for word in words(t) {
             match word.as_str() {
@@ -276,7 +297,10 @@ pub fn js_only_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<Strin
                     "generic over `{word}`: values of any shape, functions included"
                 ));
             }
-            if has_functions(&word, local_types, &mut Vec::new()) {
+            if by_name
+                .get_or_insert_with(|| TypesByName::new(local_types))
+                .has_functions(&word)
+            {
                 return Some(format!("uses `{word}`, which has function members"));
             }
         }
@@ -596,6 +620,19 @@ pub fn snake_case(name: &str) -> String {
     rust_ident(&out)
 }
 
+/// Two exports with different names that become the same Rust function (`fooBar` and `foo_bar`,
+/// `$id` and `_id`, `self` and `Self`): `port.rs` and the bindings would define it twice. The
+/// first pair in source order, or `None`. A repeated source name is refused before this.
+fn rust_name_clash(exports: &[ExportedFn]) -> Option<(&ExportedFn, &ExportedFn)> {
+    let mut named: Vec<(String, &ExportedFn)> =
+        exports.iter().map(|f| (snake_case(&f.name), f)).collect();
+    named.sort_by(|a, b| a.0.cmp(&b.0));
+    named
+        .windows(2)
+        .find(|w| w[0].0 == w[1].0)
+        .map(|w| (w[0].1, w[1].1))
+}
+
 const KEYWORDS: &[&str] = &[
     "as", "break", "const", "continue", "else", "enum", "extern", "false", "fn", "for", "if",
     "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static",
@@ -723,6 +760,7 @@ fn normalize_rel(path: &str) -> Option<String> {
 /// replaced by it. The rest stay listed, and keep the function in TS.
 pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
     let mut remaining = Vec::new();
+    let mut by_name: Option<TypesByName> = None;
     for tp in std::mem::take(&mut f.type_params) {
         let Some((name, constraint)) = tp.split_once(" extends ") else {
             remaining.push(tp);
@@ -736,7 +774,9 @@ pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
                 .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .any(|w| {
                     matches!(w, "Function" | "object" | "unknown" | "any")
-                        || has_functions(w, types, &mut Vec::new())
+                        || by_name
+                            .get_or_insert_with(|| TypesByName::new(types))
+                            .has_functions(w)
                 });
         if open_ended {
             remaining.push(name.to_string());
@@ -1219,7 +1259,8 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
     }
     let cargo_path = crate_dir.join("Cargo.toml");
     let cargo = std::fs::read_to_string(&cargo_path).context("reading Cargo.toml")?;
-    let cargo = codegen::ensure_deps(&cargo, manifest.kind, &fns).map_err(anyhow::Error::msg)?;
+    let cargo = codegen::ensure_deps(&cargo, manifest.kind, &fns, modules.js)
+        .map_err(anyhow::Error::msg)?;
     let cargo = with_rayon(&manifest, cargo)?;
     files.push(("Cargo.toml".into(), cargo));
     for (path, text) in &files {
@@ -1515,6 +1556,25 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
             unit.id,
             pair[0].1,
             pair[1].1
+        );
+    }
+    // The C ABI keeps the C names; every other kind names the port function `snake_case(name)`.
+    if kind != Kind::CAbi
+        && let Some((a, b)) = rust_name_clash(&exports)
+    {
+        bail!(
+            "`{}` ({}:{}) and `{}` ({}:{}) both become `{}` in Rust, so the crate would define \
+             it twice. Keep one of them in {} with `--keep '{}'`, or bridge the file you want on its \
+             own (`rust-anything bridge <root> <that file>`)",
+            a.name,
+            a.file,
+            a.line,
+            b.name,
+            b.file,
+            b.line,
+            snake_case(&a.name),
+            lang.name(),
+            b.name
         );
     }
     if exports.is_empty() && classes.is_empty() && !js_only.is_empty() {
@@ -1936,11 +1996,29 @@ fn bridge_c(manifest: &Manifest, crate_dir: &Path, kept: &[JsOnly]) -> Result<Ou
 
 fn readme(m: &Manifest) -> String {
     use crate::lang::Lang;
-    let functions: String = m
-        .exports
-        .iter()
-        .map(|f| format!("- `{}` (`{}:{}`)\n", f.name, f.file, f.line))
-        .collect();
+    let section = |heading: &str, items: Vec<(&str, &str, u32)>| -> String {
+        if items.is_empty() {
+            return String::new();
+        }
+        let list: String = items
+            .iter()
+            .map(|(name, file, line)| format!("- `{name}` (`{file}:{line}`)\n"))
+            .collect();
+        format!("## {heading}\n\n{list}\n")
+    };
+    let listing = section(
+        "Functions",
+        m.exports
+            .iter()
+            .map(|f| (f.name.as_str(), f.file.as_str(), f.line))
+            .collect(),
+    ) + &section(
+        "Classes",
+        m.classes
+            .iter()
+            .map(|c| (c.name.as_str(), c.file.as_str(), c.line))
+            .collect(),
+    );
     let original = match m.language {
         Lang::Ts => "TS",
         other => other.name(),
@@ -1983,7 +2061,7 @@ fn readme(m: &Manifest) -> String {
         _ => String::new(),
     };
     format!(
-        "# {name}\n\nRust port of `{unit}`, bridged with {kind}. Generated by rust-anything.\n\n## Functions\n\n{functions}\n\
+        "# {name}\n\nRust port of `{unit}`, bridged with {kind}. Generated by rust-anything.\n\n{listing}\
          ## Loop\n\n```sh\nrust-anything record .   # record what the {original} code does\nrust-anything build .    # build the {module}\n\
          rust-anything diff .     # run the recorded cases against Rust\n{shadow}\
          rust-anything gate .     # fmt, clippy, tests, unsafe, API, diff\n```\n{switch}",
@@ -2535,6 +2613,119 @@ mod tests {
         assert!(!cs.contains("rust-anything shadow") && cs.contains("C# has no shadow module"));
         let php = readme(&manifest("php", "ffi"));
         assert!(!php.contains("rust-anything shadow") && php.contains("PHP has no shadow module"));
+    }
+
+    fn local_type(name: &str, text: &str) -> LocalType {
+        LocalType {
+            name: name.into(),
+            text: text.into(),
+            alias: false,
+        }
+    }
+
+    #[test]
+    fn a_type_that_reaches_a_function_member_has_functions() {
+        let types = [
+            local_type("Plain", "interface Plain {\n  id: number\n}"),
+            local_type(
+                "WithMethod",
+                "interface WithMethod {\n  run(x: number): void\n}",
+            ),
+            local_type(
+                "WithArrow",
+                "interface WithArrow {\n  cb: (x: number) => void\n}",
+            ),
+            // Mentions reach through other types, and a cycle ends.
+            local_type("Outer", "interface Outer {\n  inner: Middle\n}"),
+            local_type(
+                "Middle",
+                "interface Middle {\n  back: Outer\n  leaf: WithMethod\n}",
+            ),
+            local_type("LoopA", "interface LoopA {\n  b: LoopB\n}"),
+            local_type("LoopB", "interface LoopB {\n  a: LoopA\n  self: LoopB\n}"),
+            // The first type of a name is the one that counts.
+            local_type("Twice", "interface Twice {\n  id: number\n}"),
+            local_type("Twice", "interface Twice {\n  run(): void\n}"),
+        ];
+        let by_name = TypesByName::new(&types);
+        for (name, expected) in [
+            ("Plain", false),
+            ("WithMethod", true),
+            ("WithArrow", true),
+            ("Outer", true),
+            ("Middle", true),
+            ("LoopA", false),
+            ("LoopB", false),
+            ("Twice", false),
+            ("string", false),
+            ("Unknown", false),
+        ] {
+            assert_eq!(by_name.has_functions(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn has_functions_stays_fast_when_thousands_of_types_mention_each_other() {
+        // 1,000 types each mentioning all the others, none with a function member: the whole graph
+        // is explored. A scan of the type list and of the visited list per step takes billions of
+        // comparisons; a lookup per step takes a couple of million.
+        let count = 1_000;
+        let names: Vec<String> = (0..count).map(|i| format!("T{i}")).collect();
+        let types: Vec<LocalType> = names
+            .iter()
+            .map(|n| {
+                let body: Vec<String> = names.iter().map(|m| format!("  f{m}: {m}")).collect();
+                local_type(n, &format!("interface {n} {{\n{}\n}}", body.join("\n")))
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        assert!(!TypesByName::new(&types).has_functions("T0"));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn readme_lists_classes_and_writes_no_empty_heading() {
+        let export = r#"{"name": "add", "file": "a.ts", "line": 3, "params": [], "returns": "number", "is_async": false, "is_generator": false, "type_params": [], "uses_instanceof": false}"#;
+        let class = r#"{"name": "Counter", "file": "counter.ts", "line": 1, "constructor": [], "methods": [], "blocker": null}"#;
+        let readme_of = |exports: &str, classes: &str| {
+            readme(
+                &serde_json::from_str::<Manifest>(&format!(
+                    r#"{{"schema": "rust-anything/bridge@1", "root": ".", "unit": "a.ts", "language": "ts", "kind": "napi", "crate_name": "a-rs", "exports": [{exports}], "classes": [{classes}]}}"#
+                ))
+                .unwrap(),
+            )
+        };
+        // Exports only: what the README was.
+        let fns = readme_of(export, "");
+        assert!(
+            fns.contains("## Functions\n\n- `add` (`a.ts:3`)\n\n## Loop"),
+            "{fns}"
+        );
+        assert!(!fns.contains("## Classes"), "{fns}");
+        // A class-only unit used to get `## Functions` with nothing under it.
+        let only = readme_of("", class);
+        assert!(
+            only.contains("## Classes\n\n- `Counter` (`counter.ts:1`)\n\n## Loop"),
+            "{only}"
+        );
+        assert!(!only.contains("## Functions"), "{only}");
+        // Both are listed.
+        let both = readme_of(export, class);
+        assert!(
+            both.contains("## Functions\n\n- `add` (`a.ts:3`)\n\n## Classes\n\n- `Counter`"),
+            "{both}"
+        );
+        // Neither: no heading with nothing under it.
+        let none = readme_of("", "");
+        assert!(
+            !none.contains("## Functions") && !none.contains("## Classes"),
+            "{none}"
+        );
+        assert!(none.contains("## Loop"), "{none}");
     }
 
     #[test]

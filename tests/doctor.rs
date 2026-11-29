@@ -140,3 +140,39 @@ fn doctor_reports_whether_php_has_the_ffi_extension() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_faq_covers_swift_in_its_runtime_and_error_tables() {
+    let faq = include_str!("../docs/faq.md");
+    let row = |prefix: &str| {
+        faq.lines()
+            .find(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("docs/faq.md has no `{prefix}` row"))
+    };
+    // `doctor` checks `swiftc`, so the table of what to install says so.
+    assert!(row("| Swift 5.9+").contains("`swiftc`"));
+    // The error table's example is what the wrapper really throws.
+    let manifest: rust_anything::bridge::Manifest = serde_json::from_value(serde_json::json!({
+        "schema": rust_anything::bridge::SCHEMA,
+        "root": ".",
+        "unit": "a.swift",
+        "language": "swift",
+        "kind": "ffi",
+        "crate_name": "foo-rs",
+        "exports": [],
+    }))
+    .unwrap();
+    let thrown = rust_anything::codegen_swift::error_type(&manifest);
+    assert_eq!(thrown, "FooRsError");
+    let errors = row("| Swift | a name");
+    assert!(errors.contains(&format!("`{thrown}`")), "{errors}");
+    assert!(
+        errors.contains("`typeName`") && errors.contains("`message`"),
+        "{errors}"
+    );
+    // Swift is no longer "not supported yet".
+    assert!(
+        !faq.contains("Swift is not\nsupported yet"),
+        "the FAQ calls Swift unsupported"
+    );
+}
