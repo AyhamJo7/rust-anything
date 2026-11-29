@@ -1328,10 +1328,11 @@ pub fn as_number(value: &serde_json::Value) -> Option<f64> {
 
 // ---- Cargo.toml ------------------------------------------------------------------------------
 
-/// Dependencies the bindings need, as `(name, TOML value)`.
-pub fn required_deps(kind: Kind, api: &PortApi) -> Vec<(&'static str, String)> {
+/// Dependencies the bindings need, as `(name, TOML value)`. `js` is whether the crate has
+/// `src/js.rs`: `bridge` writes it when a function takes JSON, and keeps one that is already there.
+pub fn required_deps(kind: Kind, api: &PortApi, js: bool) -> Vec<(&'static str, String)> {
     let wire = kind == Kind::Napi && api.functions.iter().any(|f| !f.is_async);
-    let json = api.needs_json() || wire;
+    let json = api.needs_json() || wire || js;
     let any_async = api.all().any(|f| f.is_async);
     let mut deps = Vec::new();
     match kind {
@@ -1365,8 +1366,12 @@ pub fn required_deps(kind: Kind, api: &PortApi) -> Vec<(&'static str, String)> {
             }
         }
     }
-    if json {
+    // `serde` itself is used only by `src/js.rs`. The binary wire needs `serde_json` alone, and an
+    // unused `serde` is a warning on every build, clippy and gate run.
+    if js || api.needs_json() {
         deps.push(("serde", r#""1""#.into()));
+    }
+    if json {
         // JS objects keep insertion order; serde_json sorts keys unless told otherwise. Its
         // default float parser can be off by one ULP; `float_roundtrip` makes it exact.
         deps.push((
@@ -1385,7 +1390,8 @@ const PYTHON_MODULE_FEATURE: &str =
     "\n[features]\ndefault = [\"python-module\"]\npython-module = []\n";
 
 pub fn cargo_toml(m: &Manifest, api: &PortApi) -> String {
-    let deps: String = required_deps(m.kind, api)
+    // A new crate gets `src/js.rs` exactly when a function takes JSON.
+    let deps: String = required_deps(m.kind, api, api.needs_json())
         .iter()
         .map(|(name, value)| format!("{name} = {value}\n"))
         .collect();
@@ -1405,14 +1411,14 @@ pub fn cargo_toml(m: &Manifest, api: &PortApi) -> String {
 }
 
 /// Adds missing required dependencies to an existing Cargo.toml, keeping everything else.
-pub fn ensure_deps(cargo: &str, kind: Kind, api: &PortApi) -> Result<String, String> {
+pub fn ensure_deps(cargo: &str, kind: Kind, api: &PortApi, js: bool) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = cargo.parse().map_err(|e| format!("Cargo.toml: {e}"))?;
     let deps = doc
         .entry("dependencies")
         .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
         .as_table_mut()
         .ok_or("Cargo.toml: [dependencies] is not a table")?;
-    for (name, value) in required_deps(kind, api) {
+    for (name, value) in required_deps(kind, api, js) {
         let wanted: toml_edit::Item = format!("x = {value}")
             .parse::<toml_edit::DocumentMut>()
             .map_err(|e| e.to_string())?["x"]
@@ -1625,18 +1631,21 @@ mod tests {
     fn a_python_crate_gets_the_module_feature_and_an_older_one_is_given_it() {
         let fns = parse_port("/// Port of `a`.\npub fn a(x: String) -> String {\n    x\n}\n");
         let older = "[package]\nname = \"x\"\n\n[dependencies]\n";
-        let out = ensure_deps(older, Kind::Pyo3, &fns).unwrap();
+        let out = ensure_deps(older, Kind::Pyo3, &fns, fns.needs_json()).unwrap();
         assert!(out.contains("[features]") && out.contains("python-module = []"));
         assert!(out.contains("default = [\"python-module\"]"));
         // Run again, and on a crate that already has it: nothing is added twice.
-        assert_eq!(ensure_deps(&out, Kind::Pyo3, &fns).unwrap(), out);
+        assert_eq!(
+            ensure_deps(&out, Kind::Pyo3, &fns, fns.needs_json()).unwrap(),
+            out
+        );
         // Features the crate has of its own stay.
         let own = format!("{older}\n[features]\ndefault = [\"fast\"]\nfast = []\n");
-        let out = ensure_deps(&own, Kind::Pyo3, &fns).unwrap();
+        let out = ensure_deps(&own, Kind::Pyo3, &fns, fns.needs_json()).unwrap();
         assert!(out.contains("default = [\"fast\", \"python-module\"]"));
         // Other kinds have no module to switch off.
         assert!(
-            !ensure_deps(older, Kind::Napi, &fns)
+            !ensure_deps(older, Kind::Napi, &fns, fns.needs_json())
                 .unwrap()
                 .contains("python-module")
         );
@@ -1649,10 +1658,56 @@ mod tests {
         );
         let cargo =
             "[package]\nname = \"x\"\n\n[dependencies]\nnapi = \"3\"\nindexmap = \"2\" # mine\n";
-        let out = ensure_deps(cargo, Kind::Napi, &fns).unwrap();
+        let out = ensure_deps(cargo, Kind::Napi, &fns, fns.needs_json()).unwrap();
         assert!(out.contains("indexmap = \"2\" # mine"));
         assert!(out.contains("features = [\"async\"]"));
         assert!(out.contains("futures") && out.contains("preserve_order"));
+    }
+
+    #[test]
+    fn a_napi_crate_gets_serde_only_when_a_function_takes_json() {
+        // `js`: the crate has `src/js.rs`, which a new crate gets exactly when `needs_json()`.
+        let names = |api: &PortApi, js: bool| -> Vec<&'static str> {
+            required_deps(Kind::Napi, api, js)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        // Numbers and strings cross the binary wire: `serde_json` for the wire, and nothing
+        // uses `serde` itself, which would be an unused dependency on every build.
+        let plain = parse_port(
+            "/// Port of `add`.\npub fn add(a: f64, b: f64) -> Result<f64, String> {\n    Ok(a + b)\n}\n",
+        );
+        assert!(!plain.needs_json());
+        let plain_deps = names(&plain, plain.needs_json());
+        assert!(plain_deps.contains(&"serde_json"), "{plain_deps:?}");
+        assert!(!plain_deps.contains(&"serde"), "{plain_deps:?}");
+        // The same port in a crate that already has `src/js.rs` (`bridge` keeps it, and it uses
+        // `serde`): without `serde` the crate would not compile.
+        let kept_js = names(&plain, true);
+        assert!(
+            kept_js.contains(&"serde") && kept_js.contains(&"serde_json"),
+            "{kept_js:?}"
+        );
+        // A JSON parameter gets `src/js.rs`, which uses `serde`.
+        let json = parse_port(
+            "/// Port of `f`.\npub fn f(v: serde_json::Value) -> Result<serde_json::Value, String> {\n    Ok(v)\n}\n",
+        );
+        assert!(json.needs_json());
+        let json_deps = names(&json, json.needs_json());
+        assert!(
+            json_deps.contains(&"serde") && json_deps.contains(&"serde_json"),
+            "{json_deps:?}"
+        );
+        // An async-only napi crate has no wire and no JSON: neither is added.
+        let only_async = parse_port(
+            "/// Port of `a`.\npub async fn a(x: f64) -> Result<f64, String> {\n    Ok(x)\n}\n",
+        );
+        let async_deps = names(&only_async, only_async.needs_json());
+        assert!(
+            !async_deps.contains(&"serde") && !async_deps.contains(&"serde_json"),
+            "{async_deps:?}"
+        );
     }
 
     #[test]

@@ -168,19 +168,19 @@ end
             out,
             "
 {recv}.singleton_class.prepend(Module.new do
-               def {name}({sig})
-                 return {call}.{fname}({args}) if RustAnythingShadow::MODE == \"new\"
+  def {name}({sig})
+    return {call}.{fname}({args}) if RustAnythingShadow::MODE == \"new\"
 
-                 expected = super
-                 unless RustAnythingShadow::MODE == \"old\"
-                   actual = begin
+    expected = super
+    unless RustAnythingShadow::MODE == \"old\"
+      actual = begin
         {call}.{fname}({args})
-                   rescue StandardError => e
+      rescue StandardError => e
         e
       end
-                   RustAnythingShadow.compare(\"{recv}.{name}\", expected, actual)
+      RustAnythingShadow.compare(\"{recv}.{name}\", expected, actual)
     end
-                 expected
+    expected
   end
 end)
 ",
@@ -661,6 +661,57 @@ mod tests {
         assert!(rs.contains("split(\"::\")"), "{rs}");
         assert!(rs.contains("value::ReprValue"), "{rs}");
         assert!(rs.contains("const_get\", (part, false)"), "{rs}");
+    }
+
+    #[test]
+    fn the_shadow_module_indents_each_prepend_block_with_two_spaces() {
+        let param = |name: &str| crate::ts::exports::Param {
+            name: name.into(),
+            ..Default::default()
+        };
+        let m = Manifest {
+            schema: String::new(),
+            root: std::path::PathBuf::new(),
+            root_written: None,
+            unit: "lib/tiny/calc.rb".into(),
+            language: crate::lang::Lang::Ruby,
+            kind: crate::bridge::Kind::Ffi,
+            crate_name: "tiny-rs".into(),
+            exports: vec![crate::ts::exports::ExportedFn {
+                name: "add".into(),
+                prototype: Some("Tiny::Calc.add(a, b)".into()),
+                params: vec![param("a"), param("b")],
+                ..Default::default()
+            }],
+            classes: Vec::new(),
+            js_only: Vec::new(),
+            batches: Vec::new(),
+            allocator: Default::default(),
+            float_tolerance: None,
+            ignore_key_order: false,
+            end_state: None,
+        };
+        let rb = shadow(&m);
+        let start = rb.find("Tiny::Calc.singleton_class.prepend").unwrap();
+        let block = &rb[start..rb[start..].find("\nend)\n").map(|i| start + i + 5).unwrap()];
+        let expected = "\
+Tiny::Calc.singleton_class.prepend(Module.new do
+  def add(a, b)
+    return RustAnythingNativeTinyRs.add(a, b) if RustAnythingShadow::MODE == \"new\"
+
+    expected = super
+    unless RustAnythingShadow::MODE == \"old\"
+      actual = begin
+        RustAnythingNativeTinyRs.add(a, b)
+      rescue StandardError => e
+        e
+      end
+      RustAnythingShadow.compare(\"Tiny::Calc.add\", expected, actual)
+    end
+    expected
+  end
+end)";
+        assert_eq!(block, expected);
     }
 
     #[test]
