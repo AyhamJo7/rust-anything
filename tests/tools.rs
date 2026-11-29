@@ -202,6 +202,27 @@ fn docs_tools_md_matches_the_tool_list() {
 }
 
 #[test]
+fn app_record_and_front_door_help_name_servers_and_libraries_like_the_mcp_tools() {
+    let help_of = |sub: &str| {
+        let out = Command::new(CLI)
+            .args(["app", sub, "--help"])
+            .output()
+            .unwrap();
+        let help = String::from_utf8(out.stdout).unwrap();
+        help.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let record = help_of("record");
+    assert!(
+        record.contains("CLI or server") && record.contains("HTTP cases in `http/`"),
+        "{record}"
+    );
+    let door = help_of("front-door");
+    for named in ["a CLI, server or library", "axum", "library gets a crate"] {
+        assert!(door.contains(named), "`{named}` missing: {door}");
+    }
+}
+
+#[test]
 fn replay_timeout_says_its_default_is_the_one_record_saved() {
     // Replay falls back to the timeout `app record` saved, not to a fixed 30 seconds.
     let out = Command::new(CLI)

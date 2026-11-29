@@ -287,6 +287,10 @@ const BUILD_TOOLS_ARM64: &str = "winget install Microsoft.VisualStudio.2022.Buil
 /// winget adds nothing to Build Tools that are already installed: an upgrade cannot add a workload.
 const BUILD_TOOLS_INSTALLED: &str = "(Build Tools already installed: add \"Desktop development with C++\" in Visual Studio Installer)";
 
+/// `java` and `javac`: openjdk@21 is keg-only, so Homebrew links neither into its `bin`.
+const BREW_JDK: &str =
+    "brew install openjdk@21 && export PATH=\"$(brew --prefix openjdk@21)/bin:$PATH\"";
+
 const RUNTIMES: &[Runtime] = &[
     Runtime {
         name: "cargo",
@@ -309,7 +313,7 @@ const RUNTIMES: &[Runtime] = &[
         required: false,
         java: false,
         fix: [
-            "brew install node@24",
+            "brew install node@24 && export PATH=\"$(brew --prefix node@24)/bin:$PATH\"",
             "winget install OpenJS.NodeJS",
             "fnm install 24 && fnm default 24",
         ],
@@ -322,7 +326,7 @@ const RUNTIMES: &[Runtime] = &[
         required: false,
         java: false,
         fix: [
-            "brew install python@3.13",
+            "brew install python@3.13 && export PATH=\"$(brew --prefix python@3.13)/libexec/bin:$PATH\"",
             "winget install Python.Python.3.13",
             "sudo apt install python3",
         ],
@@ -374,7 +378,7 @@ const RUNTIMES: &[Runtime] = &[
         required: false,
         java: true,
         fix: [
-            "brew install openjdk@21",
+            BREW_JDK,
             "winget install EclipseAdoptium.Temurin.21.JDK",
             "sudo apt install openjdk-21-jdk",
         ],
@@ -387,7 +391,7 @@ const RUNTIMES: &[Runtime] = &[
         required: false,
         java: true,
         fix: [
-            "brew install openjdk@21",
+            BREW_JDK,
             "winget install EclipseAdoptium.Temurin.21.JDK",
             "sudo apt install openjdk-21-jdk",
         ],
@@ -1175,6 +1179,32 @@ mod tests {
             Some("rustup update stable")
         );
         assert!(missing_command("cobol").is_none());
+    }
+
+    #[test]
+    fn macos_fixes_for_versioned_formulas_put_the_command_on_path() {
+        let fix = |name: &str| RUNTIMES.iter().find(|r| r.name == name).unwrap().fix[0];
+        // node@24 and openjdk@21 are keg-only, python@3.13 links only `python3.13`: installing
+        // them leaves the command doctor looks for missing, unless the fix also exports PATH.
+        for (name, formula, bin) in [
+            ("node", "node@24", "/bin"),
+            ("python3", "python@3.13", "/libexec/bin"),
+            ("java", "openjdk@21", "/bin"),
+            ("javac", "openjdk@21", "/bin"),
+        ] {
+            let command = fix(name);
+            assert!(
+                command.starts_with(&format!("brew install {formula} && export PATH=")),
+                "{name}: {command}"
+            );
+            assert!(
+                command.contains(&format!("$(brew --prefix {formula}){bin}:$PATH")),
+                "{name}: {command}"
+            );
+        }
+        assert_eq!(fix("java"), fix("javac"));
+        // Unversioned formulas are linked by Homebrew and need no export.
+        assert_eq!(fix("go"), "brew install go");
     }
 
     #[test]

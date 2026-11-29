@@ -124,7 +124,7 @@ impl Risk {
             Self::StringOffsets => "String offsets and slicing",
             Self::RegexSyntax => "Regex features the `regex` crate lacks",
             Self::DynamicRegex => "Regexes built at runtime",
-            Self::DynamicCode => "Dynamic code (eval, new Function, computed import)",
+            Self::DynamicCode => "Dynamic code (eval, code built at runtime, computed import)",
             Self::DynamicTyping => "Dynamic typing",
             Self::OrderedCollections => "Insertion-ordered maps and object keys",
             Self::Exceptions => "Exceptions",
@@ -174,12 +174,13 @@ impl Risk {
                  write `(?i-u)` or compare with `eq_ignore_ascii_case`."
             }
             Self::DynamicRegex => {
-                "Patterns come from data or config in JS syntax. Rust regex syntax differs, so \
-                 user-visible behavior can change. Pin it with tests on real patterns."
+                "Patterns come from data or config, in the original language's regex syntax. Rust \
+                 regex syntax differs, so user-visible behavior can change. Pin it with tests on \
+                 real patterns."
             }
             Self::DynamicCode => {
-                "eval, new Function and computed imports have no Rust equivalent. Keep this part \
-                 in JS or replace it with an explicit registry."
+                "eval, code built and run at runtime, and computed imports have no Rust equivalent. \
+                 Keep this part in the original language or replace it with an explicit registry."
             }
             Self::DynamicTyping => {
                 "Values whose shape is checked at runtime need an explicit Rust enum or \
