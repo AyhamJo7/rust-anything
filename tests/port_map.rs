@@ -347,3 +347,50 @@ fn unrecorded_port_is_marked_not_recorded() {
 
     let _ = std::fs::remove_dir_all(&repo);
 }
+
+#[test]
+fn map_footer_includes_passed_root_and_omits_commit_hint_on_stdout() {
+    let cli = env!("CARGO_BIN_EXE_rust-anything");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini");
+    let repo = std::env::temp_dir().join(format!("rust-anything-map-hint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    copy_dir(&fixture, &repo);
+
+    let stdout_run = std::process::Command::new(cli)
+        .args(["map", "tests/fixtures/mini"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(stdout_run.status.success());
+    let out = String::from_utf8_lossy(&stdout_run.stdout);
+    assert!(
+        out.contains("rust-anything map tests/fixtures/mini --write"),
+        "{out}"
+    );
+    assert!(!out.contains("Commit this file"), "{out}");
+
+    let write_run = std::process::Command::new(cli)
+        .args(["map", "--write"])
+        .arg(&repo)
+        .output()
+        .unwrap();
+    assert!(write_run.status.success());
+    let written = std::fs::read_to_string(repo.join(port_map::MAP_FILE)).unwrap();
+    let expected = format!("rust-anything map {} --write", repo.display());
+    assert!(written.contains(&expected), "{written}");
+    assert!(written.contains("Commit this file:"), "{written}");
+
+    let dot_write = std::process::Command::new(cli)
+        .args(["map", ".", "--write"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(dot_write.status.success());
+    let dot_written = std::fs::read_to_string(repo.join(port_map::MAP_FILE)).unwrap();
+    assert!(
+        dot_written.contains("Regenerate with `rust-anything map --write`. Commit this file:"),
+        "{dot_written}"
+    );
+
+    let _ = std::fs::remove_dir_all(&repo);
+}

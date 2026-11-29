@@ -5,6 +5,25 @@
 - `enable` says `<crate> was already on; nothing changed` when it writes no file, and `log` shows
   `switched on (it was already on)` for that run, instead of `On: ...` and a second `switched on`
   that never happened (#994, #1002 by @AyhamJo7).
+- `setup` says `rust-anything is already set up for <agents>` and does not ask for a restart when
+  every file was already as it should be; the restart hint is printed only when a file was added
+  or updated (#990, #1001 by @AyhamJo7).
+- `fuzz` says `No fresh cases` and suggests a larger `--cases` or another `--seed` when every case
+  it generated is already in the recording, instead of printing `0/0 fresh cases match`, which
+  reads like a pass when nothing was tested (#995, #1000 by @AyhamJo7).
+- `setup` sets an agent up once when `--agent` names it twice (`--agent claude --agent claude`),
+  instead of naming it twice in the header and listing every file twice (#989, #999 by
+  @AyhamJo7).
+- The MCP `diff` tool refuses a `float_tolerance` outside 0 to below 1 before it builds or
+  replays anything, with the words the CLI uses, instead of failing on the build check or
+  replaying every case first (#935, #998 by @AyhamJo7).
+- The MCP tools answer a bad `kind`, `profile`, `keep`, `allocator`, `end_state` or `lang`, and a
+  `timeout` that is not a whole number, with the code `invalid_arguments` instead of `failed`; a
+  string or fractional `timeout` no longer says `--timeout must be at least 1 second` (#938, #988
+  by @AyhamJo7).
+- The `rules` hint and the `map` footer name the repository folder you passed, so running the
+  suggested command from another folder no longer writes `./rust/RULES.md` (#960, #986 by
+  @m3lonxd).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
