@@ -184,6 +184,64 @@ fn the_docs_name_every_language_bridge_refuses_batches_for() {
         .collect();
     for (language, name) in [
         ("c", "C"),
+}
+
+#[test]
+fn the_skill_names_every_language_profile_refuses() {
+    use rust_anything::lang::Lang;
+    let dir = std::env::temp_dir().join(format!("ra-profile-refusals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let paragraph = skill
+        .split("It runs a real workload")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .expect("SKILL.md describes what profile runs");
+    let words: Vec<&str> = paragraph
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c| ",.;:()`".contains(c)))
+        .collect();
+    for lang in [
+        Lang::C,
+        Lang::Kotlin,
+        Lang::Php,
+        Lang::Csharp,
+        Lang::Powershell,
+        Lang::Swift,
+    ] {
+        // Refused before the workload runs, so `true` is never started.
+        let err = rust_anything::profile::profile(&dir, &["true".into()], Some(lang))
+            .expect_err(&format!("{} should be refused", lang.name()))
+            .to_string();
+        assert!(
+            err.contains("workloads"),
+            "{}: not the language refusal: {err}",
+            lang.name()
+        );
+        assert!(
+            words.contains(&lang.name()),
+            "the skill's profile paragraph does not name {}: {paragraph}",
+            lang.name()
+}
+
+#[test]
+fn the_languages_shadow_refuses_are_named_where_the_docs_tell_you_to_run_it() {
+    let dir = std::env::temp_dir().join(format!("ra-shadow-refusals-{}", std::process::id()));
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let step = skill
+        .split("## 4. Ship it safely")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("SKILL.md has a step 4");
+    let table = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/how-it-works.md"),
+    )
+    .unwrap();
+    let row = table
+        .lines()
+        .find(|l| l.starts_with("| 4. Shadow |"))
+        .expect("how-it-works.md has a Shadow row");
+    for (language, name) in [
         ("php", "PHP"),
         ("csharp", "C#"),
         ("powershell", "PowerShell"),
@@ -210,7 +268,77 @@ fn the_docs_name_every_language_bridge_refuses_batches_for() {
         assert!(
             claim_words.contains(&name),
             "how-it-works.md does not name {name}: {claim}"
+        }
+
+        #[test]
+        let err = rust_anything::shadow::shadow(&crate_dir, None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no shadow module"), "{name}: {err}");
+        assert!(
+            step.contains(name),
+            "step 4 of SKILL.md does not name {name}"
+        );
+        assert!(
+            row.contains(name),
+            "the Shadow row does not name {name}: {row}"
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+}
+
+#[test]
+}
+
+#[test]
+
+#[test]
+/// The names of the tools `rust-anything mcp` lists.
+fn mcp_tool_names() -> Vec<String> {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+"#,
+        )
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .find(|m| m["id"] == 2)
+        .expect("tools/list answered")["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn the_skill_names_every_tool_the_mcp_server_lists() {
+    let skill = std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    let names = mcp_tool_names();
+    assert!(names.len() > 20, "tools/list gave {names:?}");
+    let missing: Vec<&String> = names
+        .iter()
+        .filter(|n| !skill.contains(&format!("`{n}`")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "SKILL.md does not name these MCP tools: {missing:?}"
+    );
 }

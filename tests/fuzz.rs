@@ -183,6 +183,48 @@ fn fuzz_finds_a_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
 }
 
 #[test]
+fn a_fuzz_run_with_no_fresh_cases_says_so_instead_of_reading_like_a_pass() {
+    if !common::have("node") {
+        return;
+    }
+    let (repo, dir) = bridged(
+        "fuzz-nothing-fresh",
+        "calc.ts",
+        "export function add(a: number, b: number): number {\n  return a + b\n}\n",
+        "pub fn add(a: f64, b: f64) -> Result<f64, String> {\n    Ok(a + b)\n}\n",
+    );
+    record(&dir, 2);
+    harness::build(&dir).unwrap();
+    let fuzz = |extra: &[&str]| {
+        Command::new(CLI)
+            .args(["fuzz", "--seed", "5", "--cases", "3"])
+            .args(extra)
+            .arg(&dir)
+            .output()
+            .unwrap()
+    };
+    // A first run finds fresh cases and saves them (`--keep=all`); the same seed and size again
+    // generates the same cases, all of them already recorded, so it has nothing left to try.
+    let first = fuzz(&["--keep=all"]);
+    let first_out = String::from_utf8_lossy(&first.stdout);
+    assert!(first_out.contains("fresh cases match"), "{first_out}");
+    let text = fuzz(&[]);
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert_eq!(text.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("No fresh cases"), "{stdout}");
+    assert!(
+        stdout.contains("larger --cases or another --seed"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("0/0"), "{stdout}");
+    // The JSON keeps its fields: no new case was generated, and nothing failed.
+    let json: serde_json::Value = serde_json::from_slice(&fuzz(&["--json"]).stdout).unwrap();
+    assert_eq!(json["cases"], 0, "{json}");
+    assert_eq!(json["failed"], 0, "{json}");
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
 fn pinned_clock_and_random_numbers_are_recorded_and_matched_by_a_rust_port() {
     if !common::have("node") {
         return;
