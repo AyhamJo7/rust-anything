@@ -152,3 +152,26 @@ fn a_crate_folder_adds_to_its_repository_and_task_md_carries_the_rules() {
     assert!(task.contains("- Tabs count as one column.\n"), "{task}");
     std::fs::remove_dir_all(&repo).unwrap();
 }
+
+#[test]
+fn empty_rules_hint_includes_passed_folder_unless_dot() {
+    let repo = temp("empty-hint");
+    let shown = Command::new(CLI).arg("rules").arg(&repo).output().unwrap();
+    assert!(shown.status.success());
+    let stdout = String::from_utf8_lossy(&shown.stdout);
+    let expected = format!("rust-anything rules {} --add", repo.display());
+    assert!(stdout.contains(&expected), "{stdout}");
+
+    let dot = Command::new(CLI)
+        .args(["rules", "."])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(dot.status.success());
+    let dot_out = String::from_utf8_lossy(&dot.stdout);
+    assert!(
+        dot_out.contains("Add one with `rust-anything rules --add \"...\"`."),
+        "{dot_out}"
+    );
+    std::fs::remove_dir_all(&repo).unwrap();
+}
