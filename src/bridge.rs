@@ -1536,7 +1536,7 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
     {
         bail!(
             "`{}` ({}:{}) and `{}` ({}:{}) both become `{}` in Rust, so the crate would define \
-             it twice. Keep one of them in {} with `--keep {}`, or bridge the file you want on its \
+             it twice. Keep one of them in {} with `--keep '{}'`, or bridge the file you want on its \
              own (`rust-anything bridge <root> <that file>`)",
             a.name,
             a.file,

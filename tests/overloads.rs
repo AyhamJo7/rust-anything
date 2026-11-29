@@ -156,10 +156,17 @@ fn two_exports_that_become_the_same_rust_name_are_refused_with_a_way_out() {
         "`fooBar` (names.ts:1)",
         "`foo_bar` (names.ts:2)",
         "both become `foo_bar` in Rust",
-        "--keep foo_bar",
+        "--keep 'foo_bar'",
     ] {
         assert!(err.contains(wanted), "`{wanted}` missing: {err}");
     }
+    // A name with a `$` is quoted, or the shell would expand it when the command is pasted.
+    let dollar = "export function _id(x: number): number { return x }\n\
+                  export function $id(x: number): number { return x + 1 }\n";
+    let err = bridge_one(Lang::Ts, "dollar.ts", dollar, &[])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("--keep '$id'"), "{err}");
     // Keeping one in the original is the way out the message names.
     let (exports, kept) = bridge_one(Lang::Ts, "names.ts", source, &["foo_bar"]).unwrap();
     assert_eq!(exports, ["fooBar"]);
