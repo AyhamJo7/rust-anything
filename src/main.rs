@@ -1803,10 +1803,16 @@ fn run() -> Result<ExitCode> {
                 if let Some(dir) = path.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
-                std::fs::write(&path, rust_anything::port_map::markdown(&map))?;
+                std::fs::write(
+                    &path,
+                    rust_anything::port_map::markdown_with(&map, &repo, true),
+                )?;
                 say!("Wrote {}", path.display());
             } else {
-                say_raw!("{}", rust_anything::port_map::markdown(&map));
+                say_raw!(
+                    "{}",
+                    rust_anything::port_map::markdown_with(&map, &repo, false)
+                );
             }
             if check && map.changed() > 0 {
                 return Ok(ExitCode::FAILURE);
@@ -1844,10 +1850,7 @@ fn run() -> Result<ExitCode> {
                 }
                 if add.is_empty() {
                     if outcome.rules.is_empty() {
-                        say!(
-                            "No port rules yet in {}. Add one with `rust-anything rules --add \"...\"`.",
-                            outcome.file.display()
-                        );
+                        say!("{}", rules_empty_hint(&root, &outcome.file));
                     } else {
                         say!("{}:", outcome.file.display());
                         for rule in &outcome.rules {
@@ -2344,9 +2347,19 @@ fn absolute(arg: &str) -> Result<PathBuf, String> {
     std::path::absolute(arg).map_err(|e| e.to_string())
 }
 
+fn rules_empty_hint(root: &std::path::Path, file: &std::path::Path) -> String {
+    format!(
+        "No port rules yet in {}. Add one with `rust-anything rules{} --add \"...\"`.",
+        file.display(),
+        rust_anything::app::cli_root_arg(root)
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{bench_summary_lines, diff_group_lines, group_lines, recorded_summary};
+    use super::{
+        bench_summary_lines, diff_group_lines, group_lines, recorded_summary, rules_empty_hint,
+    };
     use rust_anything::harness::{BenchRow, DiffOutcome, verdict};
     use rust_anything::lang::Lang;
     use rust_anything::mismatch::Group;
@@ -2506,6 +2519,25 @@ mod tests {
         assert_eq!(
             recorded_summary(1, dir, 0, 0, 1, 0, None),
             "Recorded 1 case in /tmp/app-cases (0 from examples, 0 from inputs, 1 run with no arguments, 0 traps)"
+        );
+    }
+
+    #[test]
+    fn rules_empty_hint_omits_dot_and_quotes_spaces() {
+        assert_eq!(
+            rules_empty_hint(Path::new("."), Path::new("./rust/RULES.md")),
+            "No port rules yet in ./rust/RULES.md. Add one with `rust-anything rules --add \"...\"`."
+        );
+        assert_eq!(
+            rules_empty_hint(
+                Path::new("tests/fixtures/mini"),
+                Path::new("tests/fixtures/mini/rust/RULES.md")
+            ),
+            "No port rules yet in tests/fixtures/mini/rust/RULES.md. Add one with `rust-anything rules tests/fixtures/mini --add \"...\"`."
+        );
+        assert_eq!(
+            rules_empty_hint(Path::new("my repo"), Path::new("my repo/rust/RULES.md")),
+            "No port rules yet in my repo/rust/RULES.md. Add one with `rust-anything rules 'my repo' --add \"...\"`."
         );
     }
 }
