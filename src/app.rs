@@ -811,6 +811,15 @@ pub(crate) fn shell_quote(word: &str) -> String {
     }
 }
 
+/// Format a repository path argument for CLI hints, omitted when the caller passed `.`.
+pub fn cli_root_arg(root: &Path) -> String {
+    if root == Path::new(".") {
+        String::new()
+    } else {
+        format!(" {}", shell_quote(&root.display().to_string()))
+    }
+}
+
 fn lines(text: &str) -> Vec<&str> {
     let text = text.strip_suffix('\n').unwrap_or(text);
     if text.is_empty() {
