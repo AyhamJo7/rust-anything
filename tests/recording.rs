@@ -649,10 +649,11 @@ fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
             .unwrap_or(&err)
             .to_string()
     };
-    // A kept function stays in the original: it is not "not an export".
+    // A function that stays in the original: it is not "not an export", and the message does not
+    // blame `--keep`, since `bridge` also keeps blocked functions out by itself.
     assert_eq!(
         refused(0, r#"{"fn":"whisper","args":["Hi"]}"#),
-        "`whisper` stays in the original (kept with `bridge --keep`: uses locale), so it is not recorded"
+        "`whisper` stays in the original (uses locale), so it is not recorded"
     );
     // A class-only unit used to print `(exports: )`.
     let unknown = refused(1, r#"{"fn":"inc","args":[1]}"#);

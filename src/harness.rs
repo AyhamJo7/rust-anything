@@ -2351,19 +2351,19 @@ fn export_names(manifest: &Manifest) -> Vec<&str> {
     names
 }
 
-/// Why an `--inputs` line names a function the unit cannot record: it stays in the original
-/// (`bridge --keep`), or it is not there, with what the unit does have (exports, classes), and
-/// never an empty list.
+/// Why an `--inputs` line names a function the unit cannot record: it stays in the original, or
+/// it is not there, with what the unit does have (exports, classes), and never an empty list.
+/// A function stays in the original when `bridge --keep` named it or when `bridge` found a
+/// blocker itself, and the manifest does not record which, so the message gives the reason and
+/// not the source.
 fn unknown_function(manifest: &Manifest, name: &str) -> String {
     if let Some(kept) = manifest.js_only.iter().find(|k| k.name == name) {
         let why = if kept.reason.is_empty() {
             String::new()
         } else {
-            format!(": {}", kept.reason)
+            format!(" ({})", kept.reason)
         };
-        return format!(
-            "`{name}` stays in the original (kept with `bridge --keep`{why}), so it is not recorded"
-        );
+        return format!("`{name}` stays in the original{why}, so it is not recorded");
     }
     let exports = export_names(manifest);
     let classes: Vec<&str> = manifest.classes.iter().map(|c| c.name.as_str()).collect();
@@ -3295,17 +3295,20 @@ mod unknown_name_tests {
     }
 
     #[test]
-    fn a_function_kept_in_the_original_is_said_to_stay_there() {
+    fn a_function_that_stays_in_the_original_is_said_to_stay_there_whoever_kept_it() {
+        // `--keep` and `bridge`'s own blockers both land in `js_only`; neither is blamed on a flag.
         let m = unit(&["shout"], &[], &[("whisper", "uses locale")]);
+        let said = unknown_function(&m, "whisper");
         assert_eq!(
-            unknown_function(&m, "whisper"),
-            "`whisper` stays in the original (kept with `bridge --keep`: uses locale), so it is not recorded"
+            said,
+            "`whisper` stays in the original (uses locale), so it is not recorded"
         );
-        // Without a reason there is no empty `: `.
+        assert!(!said.contains("--keep"), "{said}");
+        // Without a reason there is no empty `()`.
         let m = unit(&["shout"], &[], &[("whisper", "")]);
         assert_eq!(
             unknown_function(&m, "whisper"),
-            "`whisper` stays in the original (kept with `bridge --keep`), so it is not recorded"
+            "`whisper` stays in the original, so it is not recorded"
         );
     }
 
