@@ -352,6 +352,8 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
     if lang == Lang::C {
         crate::lang::c::use_typedefs(root);
     }
+    // Every file of every unit reaches the same barrels and workspace packages: parse each once.
+    let mut type_cache = crate::bridge::TypeCache::default();
     for unit in &mut report.units {
         let (mut exports, mut bridgeable) = (0, 0);
         let mut foreign = Vec::new();
@@ -359,7 +361,7 @@ fn check_bridgeable(root: &Path, report: &mut Report, lang: Lang) {
             let Ok(text) = std::fs::read_to_string(root.join(file)) else {
                 continue;
             };
-            let types = crate::bridge::types_in_scope(root, file, &text);
+            let types = crate::bridge::types_in_scope_cached(root, file, &text, &mut type_cache);
             if lang != Lang::Ts {
                 let (functions, classes) = crate::lang::exports(lang, file, &text);
                 exports += functions.len() + classes.len();

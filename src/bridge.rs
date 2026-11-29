@@ -616,9 +616,71 @@ pub(crate) fn rust_ident(word: &str) -> String {
 
 /// Types declared in `file` and in the files it imports relatively (one level deep).
 pub fn types_in_scope(root: &Path, file: &str, text: &str) -> Vec<LocalType> {
+    types_in_scope_cached(root, file, text, &mut TypeCache::default())
+}
+
+/// What `types_in_scope` needs of one file: its own types, and the files it imports or
+/// re-exports that exist, root-relative and in import order.
+struct ScopedFile {
+    types: Vec<LocalType>,
+    imports: Vec<String>,
+}
+
+/// The parsed files of one run of [`types_in_scope_cached`] calls. A file's import closure is
+/// the same for every file that reaches it, so a run over many files (`analyze` over a package
+/// that imports a barrel or another workspace package) parses each file once, not once per
+/// importer. Keep one cache per run: it never notices a file changing.
+#[derive(Default)]
+pub struct TypeCache {
+    files: std::collections::HashMap<String, std::rc::Rc<ScopedFile>>,
+    /// Files parsed, hits not counted: what the tests check the sharing against.
+    #[cfg(test)]
+    parses: usize,
+}
+
+impl TypeCache {
+    /// The parsed `file`, from `text` when the caller already has it, else read from disk;
+    /// `None` when it cannot be read.
+    fn file(
+        &mut self,
+        root: &Path,
+        file: &str,
+        text: Option<&str>,
+    ) -> Option<std::rc::Rc<ScopedFile>> {
+        if let Some(hit) = self.files.get(file) {
+            return Some(hit.clone());
+        }
+        let read;
+        let text = match text {
+            Some(text) => text,
+            None => {
+                read = std::fs::read_to_string(root.join(file)).ok()?;
+                &read
+            }
+        };
+        let scoped = std::rc::Rc::new(ScopedFile {
+            types: local_types(file, text),
+            imports: imported_files(root, file, text),
+        });
+        #[cfg(test)]
+        {
+            self.parses += 1;
+        }
+        self.files.insert(file.to_string(), scoped.clone());
+        Some(scoped)
+    }
+}
+
+/// [`types_in_scope`] sharing the parsed files of `cache` with every other call that uses it.
+pub fn types_in_scope_cached(
+    root: &Path,
+    file: &str,
+    text: &str,
+    cache: &mut TypeCache,
+) -> Vec<LocalType> {
     let mut types = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    collect_types(root, file, text, 0, &mut seen, &mut types);
+    collect_types(root, file, Some(text), 0, cache, &mut seen, &mut types);
     types
 }
 
@@ -627,16 +689,28 @@ pub fn types_in_scope(root: &Path, file: &str, text: &str) -> Vec<LocalType> {
 fn collect_types(
     root: &Path,
     file: &str,
-    text: &str,
+    text: Option<&str>,
     depth: usize,
+    cache: &mut TypeCache,
     seen: &mut std::collections::HashSet<String>,
     types: &mut Vec<LocalType>,
 ) {
     if depth > 4 || !seen.insert(file.to_string()) {
         return;
     }
-    types.extend(local_types(file, text));
+    let Some(scoped) = cache.file(root, file, text) else {
+        return;
+    };
+    types.extend(scoped.types.iter().cloned());
+    for found in &scoped.imports {
+        collect_types(root, found, None, depth + 1, cache, seen, types);
+    }
+}
+
+/// The files `file` imports or re-exports that exist, root-relative and in import order.
+fn imported_files(root: &Path, file: &str, text: &str) -> Vec<String> {
     let dir = file.rsplit_once('/').map_or("", |(d, _)| d);
+    let mut found_files = Vec::new();
     for import in crate::ts::scan::scan(file, text).imports {
         let spec = import.specifier;
         // Workspace packages (`@x18n/core`) are followed to their source entry.
@@ -676,12 +750,11 @@ fn collect_types(
             format!("{stem}/index.ts"),
             base.clone(),
         ];
-        if let Some(found) = candidates.iter().find(|c| root.join(c).is_file())
-            && let Ok(imported) = std::fs::read_to_string(root.join(found))
-        {
-            collect_types(root, found, &imported, depth + 1, seen, types);
+        if let Some(found) = candidates.iter().find(|c| root.join(c).is_file()) {
+            found_files.push(found.clone());
         }
     }
+    found_files
 }
 
 /// Workspace package names and their root-relative folders, read once per root.
@@ -1389,6 +1462,8 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
         crate::lang::csharp::use_shapes(&root);
     }
     let mut foreign = Vec::new();
+    // The files of a unit share barrels and workspace packages: parse each once.
+    let mut type_cache = TypeCache::default();
     for file in &unit.files {
         if file.ends_with(".vue") || file.ends_with(".svelte") || file.ends_with(".astro") {
             continue;
@@ -1431,7 +1506,7 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
             }
             continue;
         }
-        let types = types_in_scope(&root, file, &text);
+        let types = types_in_scope_cached(&root, file, &text, &mut type_cache);
         for mut class in exported_classes(file, &text) {
             let kept = keep_reason(&opts.keep, &class.name);
             match kept.or_else(|| class_reason(&class, &types, true)) {
@@ -2535,6 +2610,42 @@ mod tests {
         assert!(!cs.contains("rust-anything shadow") && cs.contains("C# has no shadow module"));
         let php = readme(&manifest("php", "ffi"));
         assert!(!php.contains("rust-anything shadow") && php.contains("PHP has no shadow module"));
+    }
+
+    #[test]
+    fn files_sharing_an_import_closure_parse_it_once_and_get_the_same_types() {
+        let root = std::env::temp_dir().join(format!("ra-type-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/types")).unwrap();
+        let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+        // A barrel over two type files, and three files that import the barrel.
+        write(
+            "src/types/index.ts",
+            "export * from './a'\nexport * from './b'\n",
+        );
+        write("src/types/a.ts", "export interface A { x: number }\n");
+        write("src/types/b.ts", "export interface B { y: string }\n");
+        let importers = ["src/c1.ts", "src/c2.ts", "src/c3.ts"];
+        for file in importers {
+            write(
+                file,
+                "import { A } from './types'\nexport function f(a: A): number { return a.x }\n",
+            );
+        }
+        let mut cache = TypeCache::default();
+        for file in importers {
+            let text = std::fs::read_to_string(root.join(file)).unwrap();
+            let cached = types_in_scope_cached(&root, file, &text, &mut cache);
+            // Same types, in the same order, as without sharing.
+            assert_eq!(cached, types_in_scope(&root, file, &text), "{file}");
+            let names: Vec<&str> = cached.iter().map(|t| t.name.as_str()).collect();
+            assert_eq!(names, ["A", "B"], "{file}");
+        }
+        // Three importers, the barrel and its two files: six files, each parsed once. Parsing
+        // the closure per importer would make it twelve.
+        assert_eq!(cache.parses, 6);
+        assert_eq!(cache.files.len(), 6);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
