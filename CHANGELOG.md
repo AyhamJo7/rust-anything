@@ -4,6 +4,56 @@
 
 - `app record --help` and `app front-door --help` name servers (HTTP cases, the axum proxy) and
   libraries next to CLIs, as the MCP tool descriptions already did (#971, #1016 by @AyhamJo7).
+- `analyze` words the dynamic regex and dynamic code risks for every language: the guidance, the
+  risk title and the note on a blocked unit no longer say "JS syntax", "keep this in JS" or
+  `new Function` for a Ruby, Python or PHP unit (#996, #1014 by @AyhamJo7).
+- `doctor`'s macOS fixes for `node`, `python3`, `java` and `javac` put the Homebrew formula on
+  `PATH` (`node@24` and `openjdk@21` are keg-only, `python@3.13` links only `python3.13`), as the
+  Ruby fix already did, so `doctor` finds the command after the fix (#982, #1013 by @AyhamJo7).
+- The README `bridge` writes lists the ported classes under `## Classes`, and leaves out a heading
+  that has nothing under it (a unit with only a class had an empty `## Functions`)
+  (#983, #1012 by @AyhamJo7).
+- `record --inputs` refuses a class line whose `ctor` or `calls` is missing or not an array, or
+  whose call lacks a `method` or `args`, with the path, the line and the expected shape, instead of
+  recording the driver's `Cannot read properties of undefined` as if the original had thrown it
+  (#980, #1010 by @AyhamJo7).
+- The card (`card.svg`) says `not switched by enable` for a unit that `enable` cannot switch (Go,
+  C, Ruby and the others), as `REPORT.md` does, instead of `switched off`, which read as if the
+  port could be turned on (#979, #1009 by @AyhamJo7).
+- `bridge` no longer adds an unused `serde` to the `Cargo.toml` of a napi crate: `serde` is added
+  only when the crate has `src/js.rs` (a function takes or returns JSON, or the file is already
+  there); the binary wire needs `serde_json` alone. A `Cargo.toml` that already lists `serde` keeps
+  it (#976, #1008 by @AyhamJo7).
+- `gate` gives the `size` and `fmt` advice once, in the `fix:` line: the `size` detail ends after
+  its explanation, and a failed `fmt` no longer prints a bare "run `cargo fmt`" above the
+  `cargo fmt --manifest-path ...` fix, which names the crate (#977, #1007 by @AyhamJo7).
+- `gate`'s clippy detail starts at the first `error` block (or the first warning) and keeps up to
+  15 lines from there, so it shows what is wrong and where (`--> src/port.rs:10:4`) instead of
+  the build summary and manifest warnings clippy prints last (#978, #1006 by @AyhamJo7).
+- The generated Ruby shadow module (`<lib>_shadow.rb`) indents each `prepend` block with two
+  spaces, not a mix of 15, 8, 6 and 4; the code is the same (#993, #1003 by @AyhamJo7).
+- `enable` says `<crate> was already on; nothing changed` when it writes no file, and `log` shows
+  `switched on (it was already on)` for that run, instead of `On: ...` and a second `switched on`
+  that never happened (#994, #1002 by @AyhamJo7).
+- `setup` says `rust-anything is already set up for <agents>` and does not ask for a restart when
+  every file was already as it should be; the restart hint is printed only when a file was added
+  or updated (#990, #1001 by @AyhamJo7).
+- `fuzz` says `No fresh cases` and suggests a larger `--cases` or another `--seed` when every case
+  it generated is already in the recording, instead of printing `0/0 fresh cases match`, which
+  reads like a pass when nothing was tested (#995, #1000 by @AyhamJo7).
+- `setup` sets an agent up once when `--agent` names it twice (`--agent claude --agent claude`),
+  instead of naming it twice in the header and listing every file twice (#989, #999 by
+  @AyhamJo7).
+- The MCP `diff` tool refuses a `float_tolerance` outside 0 to below 1 before it builds or
+  replays anything, with the words the CLI uses, instead of failing on the build check or
+  replaying every case first (#935, #998 by @AyhamJo7).
+- The MCP tools answer a bad `kind`, `profile`, `keep`, `allocator`, `end_state` or `lang`, and a
+  `timeout` that is not a whole number, with the code `invalid_arguments` instead of `failed`; a
+  string or fractional `timeout` no longer says `--timeout must be at least 1 second` (#938, #988
+  by @AyhamJo7).
+- The `rules` hint and the `map` footer name the repository folder you passed, so running the
+  suggested command from another folder no longer writes `./rust/RULES.md` (#960, #986 by
+  @m3lonxd).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
