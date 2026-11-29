@@ -606,6 +606,78 @@ fn record_inputs_rejects_missing_or_non_array_args() {
 }
 
 #[test]
+fn record_inputs_rejects_a_class_line_without_a_ctor_and_calls_of_the_right_shape() {
+    let dir =
+        std::env::temp_dir().join(format!("rust-anything-inputs-class-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest_json = serde_json::json!({
+        "schema": "rust-anything/bridge@1",
+        "root": ".",
+        "unit": "counter.ts",
+        "language": "ts",
+        "kind": "napi",
+        "crate_name": "counter-rs",
+        "exports": [],
+        "classes": [{
+            "name": "Counter",
+            "file": "counter.ts",
+            "line": 1,
+            "constructor": [],
+            "methods": [],
+            "blocker": null
+        }]
+    });
+    std::fs::write(
+        dir.join(rust_anything::bridge::MANIFEST),
+        manifest_json.to_string(),
+    )
+    .unwrap();
+    // The driver reads `ctor` and `calls` as arrays: a line without them recorded "Cannot read
+    // properties of undefined (reading 'map')" as if the original had thrown it.
+    let ctor = "\"ctor\" must be an array of constructor arguments";
+    let calls = "\"calls\" must be an array of {\"method\": name, \"args\": [..]} calls";
+    let entry = "\"calls\"[0] must be {\"method\": name, \"args\": [..]}";
+    for (n, (line, want)) in [
+        (r#"{"class":"Counter"}"#, ctor),
+        (r#"{"class":"Counter","ctor":"oops","calls":[]}"#, ctor),
+        (r#"{"class":"Counter","ctor":[]}"#, calls),
+        (r#"{"class":"Counter","ctor":[],"calls":"x"}"#, calls),
+        (
+            r#"{"class":"Counter","ctor":[],"calls":[{"method":"inc"}]}"#,
+            entry,
+        ),
+        (
+            r#"{"class":"Counter","ctor":[],"calls":[{"args":[1]}]}"#,
+            entry,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let in_file = dir.join(format!("in_{n}.jsonl"));
+        std::fs::write(&in_file, format!("{line}\n")).unwrap();
+        let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+            crate_dir: &dir,
+            count: 0,
+            inputs: Some(&in_file),
+            module: None,
+            resolve_from: None,
+            node_args: &[],
+            sandbox: false,
+        })
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("{}:1: {want}", in_file.display()),
+            "{line}"
+        );
+    }
+    assert!(!dir.join("cases.jsonl").exists(), "nothing was recorded");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_inputs_rejects_missing_fn() {
     let dir =
         std::env::temp_dir().join(format!("rust-anything-inputs-no-fn-{}", std::process::id()));
