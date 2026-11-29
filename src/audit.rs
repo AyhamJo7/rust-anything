@@ -336,6 +336,8 @@ fn count(c: Option<Count>) -> String {
 /// One line on what the entry changed, for `log` and the map.
 pub fn summary(e: &Entry) -> String {
     let mut out = match e.change.as_str() {
+        // No file was written: the unit was on already, as `off` says for one that was not on.
+        "on" if e.files.is_empty() => "switched on (it was already on)".to_string(),
         "on" => {
             let mut s = "switched on".to_string();
             if let Some(selection) = &e.selection {
@@ -522,6 +524,8 @@ mod tests {
         let on = Entry {
             change: "on".into(),
             crate_dir: Some("rust/a-rs".into()),
+            // A switch that wrote nothing is "already on"; this one wrote the unit's file.
+            files: vec!["a.py".into()],
             forced: true,
             cases: Some(Count {
                 matched: 7,
@@ -530,6 +534,11 @@ mod tests {
             ..Entry::default()
         };
         assert_eq!(summary(&on), "switched on, FORCED, last diff 7/10");
+        let again = Entry {
+            files: Vec::new(),
+            ..on.clone()
+        };
+        assert_eq!(summary(&again), "switched on (it was already on)");
         let gate = Entry {
             change: "gate".into(),
             crate_dir: Some("rust/a-rs".into()),
