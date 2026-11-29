@@ -596,6 +596,19 @@ pub fn snake_case(name: &str) -> String {
     rust_ident(&out)
 }
 
+/// Two exports with different names that become the same Rust function (`fooBar` and `foo_bar`,
+/// `$id` and `_id`, `self` and `Self`): `port.rs` and the bindings would define it twice. The
+/// first pair in source order, or `None`. A repeated source name is refused before this.
+fn rust_name_clash(exports: &[ExportedFn]) -> Option<(&ExportedFn, &ExportedFn)> {
+    let mut named: Vec<(String, &ExportedFn)> =
+        exports.iter().map(|f| (snake_case(&f.name), f)).collect();
+    named.sort_by(|a, b| a.0.cmp(&b.0));
+    named
+        .windows(2)
+        .find(|w| w[0].0 == w[1].0)
+        .map(|w| (w[0].1, w[1].1))
+}
+
 const KEYWORDS: &[&str] = &[
     "as", "break", "const", "continue", "else", "enum", "extern", "false", "fn", "for", "if",
     "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static",
@@ -1515,6 +1528,25 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
             unit.id,
             pair[0].1,
             pair[1].1
+        );
+    }
+    // The C ABI keeps the C names; every other kind names the port function `snake_case(name)`.
+    if kind != Kind::CAbi
+        && let Some((a, b)) = rust_name_clash(&exports)
+    {
+        bail!(
+            "`{}` ({}:{}) and `{}` ({}:{}) both become `{}` in Rust, so the crate would define \
+             it twice. Keep one of them in {} with `--keep {}`, or bridge the file you want on its \
+             own (`rust-anything bridge <root> <that file>`)",
+            a.name,
+            a.file,
+            a.line,
+            b.name,
+            b.file,
+            b.line,
+            snake_case(&a.name),
+            lang.name(),
+            b.name
         );
     }
     if exports.is_empty() && classes.is_empty() && !js_only.is_empty() {
