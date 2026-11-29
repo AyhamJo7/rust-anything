@@ -167,33 +167,53 @@ pub struct JsOnly {
     pub reason: String,
 }
 
-/// Whether values of the local type `name` can hold functions: the type has a function or
-/// method member, or extends or mentions a type that does.
-fn has_functions(name: &str, local_types: &[LocalType], seen: &mut Vec<String>) -> bool {
-    if seen.iter().any(|s| s == name) {
-        return false;
+/// The local types by name, so that following a type's mentions is a lookup, not a scan of every
+/// type in scope (a file importing generated code can have thousands).
+struct TypesByName<'a> {
+    by_name: std::collections::HashMap<&'a str, &'a LocalType>,
+}
+
+impl<'a> TypesByName<'a> {
+    /// The first type of each name, which is the one a linear search finds.
+    fn new(types: &'a [LocalType]) -> Self {
+        let mut by_name = std::collections::HashMap::new();
+        for t in types {
+            by_name.entry(t.name.as_str()).or_insert(t);
+        }
+        Self { by_name }
     }
-    seen.push(name.to_string());
-    let Some(t) = local_types.iter().find(|t| t.name == name) else {
-        return false;
-    };
-    let text = &t.text;
-    let method = text.lines().skip(1).any(|l| {
-        let l = l.trim().trim_start_matches("readonly ");
-        l.contains('(')
-            && l.split('(').next().is_some_and(|head| {
-                !head.is_empty()
-                    && head
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_' || c == '?')
-            })
-    });
-    if text.contains("=>") || method {
-        return true;
+
+    /// Whether values of the local type `name` can hold functions: the type has a function or
+    /// method member, or extends or mentions a type that does.
+    fn has_functions(&self, name: &str) -> bool {
+        self.walk(name, &mut std::collections::HashSet::new())
     }
-    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-        .filter(|w| !w.is_empty() && *w != name)
-        .any(|w| has_functions(w, local_types, seen))
+
+    fn walk<'s>(&'s self, name: &'s str, seen: &mut std::collections::HashSet<&'s str>) -> bool {
+        if !seen.insert(name) {
+            return false;
+        }
+        let Some(t) = self.by_name.get(name) else {
+            return false;
+        };
+        let text = &t.text;
+        let method = text.lines().skip(1).any(|l| {
+            let l = l.trim().trim_start_matches("readonly ");
+            l.contains('(')
+                && l.split('(').next().is_some_and(|head| {
+                    !head.is_empty()
+                        && head
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || c == '_' || c == '?')
+                })
+        });
+        if text.contains("=>") || method {
+            return true;
+        }
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .filter(|w| !w.is_empty() && *w != name)
+            .any(|w| self.walk(w, seen))
+    }
 }
 
 /// The exported functions of a TS/JS `file` with the types `bridge` judges them by: a sibling
@@ -260,6 +280,7 @@ pub fn js_only_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<Strin
             .map(str::to_string)
             .collect()
     };
+    let mut by_name: Option<TypesByName> = None;
     for t in &types {
         for word in words(t) {
             match word.as_str() {
@@ -276,7 +297,10 @@ pub fn js_only_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<Strin
                     "generic over `{word}`: values of any shape, functions included"
                 ));
             }
-            if has_functions(&word, local_types, &mut Vec::new()) {
+            if by_name
+                .get_or_insert_with(|| TypesByName::new(local_types))
+                .has_functions(&word)
+            {
                 return Some(format!("uses `{word}`, which has function members"));
             }
         }
@@ -723,6 +747,7 @@ fn normalize_rel(path: &str) -> Option<String> {
 /// replaced by it. The rest stay listed, and keep the function in TS.
 pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
     let mut remaining = Vec::new();
+    let mut by_name: Option<TypesByName> = None;
     for tp in std::mem::take(&mut f.type_params) {
         let Some((name, constraint)) = tp.split_once(" extends ") else {
             remaining.push(tp);
@@ -736,7 +761,9 @@ pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
                 .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .any(|w| {
                     matches!(w, "Function" | "object" | "unknown" | "any")
-                        || has_functions(w, types, &mut Vec::new())
+                        || by_name
+                            .get_or_insert_with(|| TypesByName::new(types))
+                            .has_functions(w)
                 });
         if open_ended {
             remaining.push(name.to_string());
@@ -2535,6 +2562,78 @@ mod tests {
         assert!(!cs.contains("rust-anything shadow") && cs.contains("C# has no shadow module"));
         let php = readme(&manifest("php", "ffi"));
         assert!(!php.contains("rust-anything shadow") && php.contains("PHP has no shadow module"));
+    }
+
+    fn local_type(name: &str, text: &str) -> LocalType {
+        LocalType {
+            name: name.into(),
+            text: text.into(),
+            alias: false,
+        }
+    }
+
+    #[test]
+    fn a_type_that_reaches_a_function_member_has_functions() {
+        let types = [
+            local_type("Plain", "interface Plain {\n  id: number\n}"),
+            local_type(
+                "WithMethod",
+                "interface WithMethod {\n  run(x: number): void\n}",
+            ),
+            local_type(
+                "WithArrow",
+                "interface WithArrow {\n  cb: (x: number) => void\n}",
+            ),
+            // Mentions reach through other types, and a cycle ends.
+            local_type("Outer", "interface Outer {\n  inner: Middle\n}"),
+            local_type(
+                "Middle",
+                "interface Middle {\n  back: Outer\n  leaf: WithMethod\n}",
+            ),
+            local_type("LoopA", "interface LoopA {\n  b: LoopB\n}"),
+            local_type("LoopB", "interface LoopB {\n  a: LoopA\n  self: LoopB\n}"),
+            // The first type of a name is the one that counts.
+            local_type("Twice", "interface Twice {\n  id: number\n}"),
+            local_type("Twice", "interface Twice {\n  run(): void\n}"),
+        ];
+        let by_name = TypesByName::new(&types);
+        for (name, expected) in [
+            ("Plain", false),
+            ("WithMethod", true),
+            ("WithArrow", true),
+            ("Outer", true),
+            ("Middle", true),
+            ("LoopA", false),
+            ("LoopB", false),
+            ("Twice", false),
+            ("string", false),
+            ("Unknown", false),
+        ] {
+            assert_eq!(by_name.has_functions(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn has_functions_stays_fast_when_thousands_of_types_mention_each_other() {
+        // 1,000 types each mentioning all the others, none with a function member: the whole graph
+        // is explored. A scan of the type list and of the visited list per step takes billions of
+        // comparisons; a lookup per step takes a couple of million.
+        let count = 1_000;
+        let names: Vec<String> = (0..count).map(|i| format!("T{i}")).collect();
+        let types: Vec<LocalType> = names
+            .iter()
+            .map(|n| {
+                let body: Vec<String> = names.iter().map(|m| format!("  f{m}: {m}")).collect();
+                local_type(n, &format!("interface {n} {{\n{}\n}}", body.join("\n")))
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        assert!(!TypesByName::new(&types).has_functions("T0"));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
