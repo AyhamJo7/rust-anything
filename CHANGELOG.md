@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `bridge` refuses two exports that become the same Rust function (`fooBar` and `foo_bar`, `$id`
+  and `_id`, `self` and `Self`), naming both and the way out (`--keep` one), instead of writing a
+  crate that fails `cargo check` with `the name ... is defined multiple times`; the C ABI keeps
+  its C names and is not affected (#1024, #1025 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
