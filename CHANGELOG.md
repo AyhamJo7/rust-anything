@@ -6,6 +6,9 @@
   `timeout` that is not a whole number, with the code `invalid_arguments` instead of `failed`; a
   string or fractional `timeout` no longer says `--timeout must be at least 1 second` (#938, #988
   by @AyhamJo7).
+- The `rules` hint and the `map` footer name the repository folder you passed, so running the
+  suggested command from another folder no longer writes `./rust/RULES.md` (#960, #986 by
+  @m3lonxd).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
