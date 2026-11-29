@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `analyze` looks types up by name when it checks whether a type reaches a function member,
+  instead of scanning every type in scope for every word: on a folder that imports thousands of
+  generated types it no longer spends most of its time there, with identical output
+  (#1028, #1029 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
