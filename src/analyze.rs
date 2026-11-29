@@ -443,9 +443,18 @@ fn build(
     let workspace_names: HashSet<&str> = ws.packages.iter().map(|p| p.name.as_str()).collect();
     let alias_cache: std::cell::RefCell<HashMap<String, crate::ts::tsconfig::PathAliases>> =
         std::cell::RefCell::new(HashMap::new());
+    // Every import of a run asks the same questions of the same file paths: answer them once.
+    let resolve_cache = crate::lang::ResolveCache::default();
     let classify = |from: &str, spec: &str| -> Target {
         if lang != Lang::Ts {
-            return match crate::lang::resolve(lang, from, spec, &file_index, ws) {
+            return match crate::lang::resolve_cached(
+                lang,
+                from,
+                spec,
+                &file_index,
+                ws,
+                &resolve_cache,
+            ) {
                 crate::lang::Resolution::File(i) => Target::File(i),
                 crate::lang::Resolution::External(name) => Target::External(name),
                 crate::lang::Resolution::Stdlib => Target::Platform,

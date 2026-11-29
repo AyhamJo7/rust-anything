@@ -523,8 +523,56 @@ pub enum Resolution {
     Unresolved,
 }
 
+/// What [`resolve`] asks of the set of file paths, worked out once for a run: without it every
+/// import that is neither a stdlib module nor a library the crate table knows scans every path
+/// of the workspace, so a repository of thousands of files takes minutes.
+pub struct PathIndex<'a> {
+    /// The package source roots and the workspace root (`""`), sorted, without repeats.
+    roots: Vec<&'a str>,
+    /// Every folder name on a path (all of its components but the file name).
+    dir_names: std::collections::HashSet<&'a str>,
+    /// The `<module>.py` files by module name: the path and its place in the index.
+    modules: HashMap<&'a str, Vec<(&'a str, usize)>>,
+}
+
+impl<'a> PathIndex<'a> {
+    pub fn new(index: &HashMap<&'a str, usize>, ws: &'a Workspace) -> Self {
+        let roots: BTreeSet<&str> = ws
+            .packages
+            .iter()
+            .map(|p| p.src_root.as_str())
+            .chain([""])
+            .collect();
+        let mut dir_names = std::collections::HashSet::new();
+        let mut modules: HashMap<&str, Vec<(&str, usize)>> = HashMap::new();
+        for (&path, &i) in index {
+            let mut parts: Vec<&str> = path.split('/').collect();
+            let file = parts.pop().unwrap_or_default();
+            dir_names.extend(parts);
+            if let Some(module) = file.strip_suffix(".py") {
+                modules.entry(module).or_default().push((path, i));
+            }
+        }
+        Self {
+            roots: roots.into_iter().collect(),
+            dir_names,
+            modules,
+        }
+    }
+}
+
 /// Resolves `pkg.mod`, `.mod` and `..mod` against the files of the workspace.
 pub fn resolve(from: &str, spec: &str, index: &HashMap<&str, usize>, ws: &Workspace) -> Resolution {
+    resolve_with(from, spec, index, &PathIndex::new(index, ws))
+}
+
+/// [`resolve`] with the lookups of `paths`, which a run builds once and shares.
+pub fn resolve_with(
+    from: &str,
+    spec: &str,
+    index: &HashMap<&str, usize>,
+    paths: &PathIndex,
+) -> Resolution {
     let try_module = |base: &str| -> Option<usize> {
         let base = base.trim_matches('/');
         [format!("{base}.py"), format!("{base}/__init__.py")]
@@ -547,13 +595,7 @@ pub fn resolve(from: &str, spec: &str, index: &HashMap<&str, usize>, ws: &Worksp
         return try_module(&base).map_or(Resolution::Unresolved, Resolution::File);
     }
     let path = spec.replace('.', "/");
-    let roots: BTreeSet<&str> = ws
-        .packages
-        .iter()
-        .map(|p| p.src_root.as_str())
-        .chain([""])
-        .collect();
-    for root in roots {
+    for &root in &paths.roots {
         let base = if root.is_empty() {
             path.clone()
         } else {
@@ -584,13 +626,10 @@ pub fn resolve(from: &str, spec: &str, index: &HashMap<&str, usize>, ws: &Worksp
     let top = segments[0];
     if STDLIB.contains(&top) {
         Resolution::Stdlib
-    } else if index
-        .keys()
-        .any(|p| p.starts_with(&format!("{top}/")) || p.contains(&format!("/{top}/")))
-    {
+    } else if has_folder(top, index, paths) {
         // A local package imported by a shorter path than its files: still local.
         Resolution::Unresolved
-    } else if let Some(module) = module_elsewhere(top, index) {
+    } else if let Some(module) = module_elsewhere(top, index, paths) {
         // A module in a folder the code puts on `sys.path` itself.
         module
     } else {
@@ -620,26 +659,58 @@ fn in_package(dir: &str, index: &HashMap<&str, usize>) -> bool {
 /// The workspace's own `<top>.py` in some other folder, for an import no root and no sibling
 /// answered: the file when there is one, unresolved when several share the name. A name the
 /// crate table knows stays the library.
-fn module_elsewhere(top: &str, index: &HashMap<&str, usize>) -> Option<Resolution> {
+fn module_elsewhere(
+    top: &str,
+    index: &HashMap<&str, usize>,
+    paths: &PathIndex,
+) -> Option<Resolution> {
     if lookup(top).is_some() {
         return None;
     }
-    let file = format!("{top}.py");
-    let nested = format!("/{file}");
-    let mut found = index
-        .iter()
-        .filter(|(path, _)| **path == file || path.ends_with(&nested))
-        .filter(|(path, _)| {
-            !path
-                .rsplit_once('/')
-                .is_some_and(|(dir, _)| in_package(dir, index))
+    let outside_a_package = |path: &str| {
+        !path
+            .rsplit_once('/')
+            .is_some_and(|(dir, _)| in_package(dir, index))
+    };
+    let mut found: Vec<usize> = if top.contains('/') {
+        // Not a module name, so not in the table by name: the scan the table replaces.
+        let file = format!("{top}.py");
+        let nested = format!("/{file}");
+        index
+            .iter()
+            .filter(|(path, _)| **path == file || path.ends_with(&nested))
+            .filter(|(path, _)| outside_a_package(path))
+            .map(|(_, i)| *i)
+            .collect()
+    } else {
+        paths.modules.get(top).map_or_else(Vec::new, |files| {
+            files
+                .iter()
+                .filter(|(path, _)| outside_a_package(path))
+                .map(|(_, i)| *i)
+                .collect()
         })
-        .map(|(_, i)| *i);
-    let first = found.next()?;
-    Some(match found.next() {
-        None => Resolution::File(first),
-        Some(_) => Resolution::Unresolved,
+    };
+    // One file is the module, several make it ambiguous; the order they were found in is not
+    // part of the answer.
+    let first = found.pop()?;
+    Some(if found.is_empty() {
+        Resolution::File(first)
+    } else {
+        Resolution::Unresolved
     })
+}
+
+/// Whether some path of the workspace has a folder called `top`: a local package imported by a
+/// shorter path than its files.
+fn has_folder(top: &str, index: &HashMap<&str, usize>, paths: &PathIndex) -> bool {
+    if top.is_empty() || top.contains('/') {
+        // Not a folder name, so not in the set by name: the scan the set replaces.
+        return index
+            .keys()
+            .any(|p| p.starts_with(&format!("{top}/")) || p.contains(&format!("/{top}/")));
+    }
+    paths.dir_names.contains(top)
 }
 
 // The version-agnostic list includes Python 3.12 modules removed in 3.13;
@@ -1776,6 +1847,130 @@ mod tests {
             Resolution::External(name) => assert_eq!(name, "yaml"),
             _ => panic!("yaml: not external"),
         }
+    }
+
+    /// The scans `has_folder` and `module_elsewhere` replaced, as they were.
+    fn folder_by_scan(top: &str, index: &HashMap<&str, usize>) -> bool {
+        index
+            .keys()
+            .any(|p| p.starts_with(&format!("{top}/")) || p.contains(&format!("/{top}/")))
+    }
+
+    fn module_by_scan(top: &str, index: &HashMap<&str, usize>) -> Option<Resolution> {
+        if lookup(top).is_some() {
+            return None;
+        }
+        let file = format!("{top}.py");
+        let nested = format!("/{file}");
+        let mut found = index
+            .iter()
+            .filter(|(path, _)| **path == file || path.ends_with(&nested))
+            .filter(|(path, _)| {
+                !path
+                    .rsplit_once('/')
+                    .is_some_and(|(dir, _)| in_package(dir, index))
+            })
+            .map(|(_, i)| *i);
+        let first = found.next()?;
+        Some(match found.next() {
+            None => Resolution::File(first),
+            Some(_) => Resolution::Unresolved,
+        })
+    }
+
+    fn shown(r: &Option<Resolution>) -> String {
+        match r {
+            None => "none".into(),
+            Some(Resolution::File(i)) => format!("file {i}"),
+            Some(Resolution::External(n)) => format!("external {n}"),
+            Some(Resolution::Stdlib) => "stdlib".into(),
+            Some(Resolution::Unresolved) => "unresolved".into(),
+        }
+    }
+
+    #[test]
+    fn the_path_index_answers_like_the_scans_it_replaces() {
+        let ws = Workspace {
+            packages: vec![],
+            files: vec![],
+        };
+        let index = HashMap::from([
+            ("pkg/__init__.py", 0),
+            ("pkg/core.py", 1),
+            ("pkg/sub/leaf.py", 2),
+            ("tools/helper.py", 3),
+            ("scripts/helper.py", 4),
+            ("scripts/solo.py", 5),
+            ("top.py", 6),
+            ("a/top/inner.py", 7),
+            ("a/file_named_dir", 8),
+            ("notes.txt", 9),
+            ("pkg/yaml.py", 10),
+        ]);
+        let paths = PathIndex::new(&index, &ws);
+        for top in [
+            "pkg",
+            "sub",
+            "tools",
+            "scripts",
+            "top",
+            "a",
+            "inner",
+            "leaf",
+            "core",
+            "helper",
+            "solo",
+            "notes",
+            "file_named_dir",
+            "yaml",
+            "nothing",
+            "",
+            "a/b",
+            "pkg/sub",
+        ] {
+            assert_eq!(
+                has_folder(top, &index, &paths),
+                folder_by_scan(top, &index),
+                "folder `{top}`"
+            );
+            assert_eq!(
+                shown(&module_elsewhere(top, &index, &paths)),
+                shown(&module_by_scan(top, &index)),
+                "module `{top}`"
+            );
+        }
+    }
+
+    #[test]
+    fn resolving_many_imports_of_a_big_workspace_stays_fast() {
+        // 10,000 files and 10,000 imports of libraries the crate table does not know: each one
+        // used to scan every path twice, with an allocation per path, about 10^8 allocations.
+        let paths_owned: Vec<String> = (0..10_000)
+            .map(|i| format!("src/pkg{}/mod{i}.py", i % 100))
+            .collect();
+        let index: HashMap<&str, usize> = paths_owned
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.as_str(), i))
+            .collect();
+        let ws = Workspace {
+            packages: vec![],
+            files: vec![],
+        };
+        let shared = PathIndex::new(&index, &ws);
+        let started = std::time::Instant::now();
+        for i in 0..10_000 {
+            let spec = format!("unknownlib{i}.thing");
+            assert!(matches!(
+                resolve_with("src/pkg1/mod1.py", &spec, &index, &shared),
+                Resolution::External(_)
+            ));
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
