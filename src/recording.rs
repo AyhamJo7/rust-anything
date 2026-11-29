@@ -413,7 +413,7 @@ pub fn known_diffs(crate_dir: &Path) -> Result<Vec<Value>> {
         return Ok(Vec::new());
     };
     let mut entries = Vec::new();
-    for (i, line) in text.lines().enumerate() {
+    for (i, line) in crate::lang::without_bom(&text).lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with("//") {
             continue;
@@ -593,5 +593,18 @@ mod tests {
         let err = known_diffs(&dir).unwrap_err();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(format!("{err:#}").contains("reason"), "{err:#}");
+    }
+
+    #[test]
+    fn a_byte_order_mark_at_the_start_of_known_diffs_is_skipped() {
+        // Windows PowerShell 5 (`-Encoding utf8`) and older Notepad save a UTF-8 file with one.
+        let dir = std::env::temp_dir().join(format!("ra-known-bom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = "{\"fn\": \"f\", \"args\": [1], \"actual\": 2, \"reason\": \"intended\"}\n";
+        std::fs::write(dir.join(KNOWN_DIFFS), format!("\u{feff}{entry}")).unwrap();
+        let found = known_diffs(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["fn"], "f");
     }
 }

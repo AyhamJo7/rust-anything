@@ -228,7 +228,7 @@ pub fn home() -> Result<PathBuf> {
 }
 
 pub fn setup(opts: &Options) -> Result<Report> {
-    let agents: Vec<Agent> = if opts.agents.is_empty() {
+    let mut agents: Vec<Agent> = if opts.agents.is_empty() {
         Agent::ALL
             .into_iter()
             .filter(|a| a.present(opts.home))
@@ -236,6 +236,14 @@ pub fn setup(opts: &Options) -> Result<Report> {
     } else {
         opts.agents.clone()
     };
+    // `--agent` is repeatable, and naming an agent twice is not setting it up twice: keep each at
+    // the place where it first appears.
+    let mut seen = Vec::new();
+    agents.retain(|agent| {
+        let first = !seen.contains(agent);
+        seen.push(*agent);
+        first
+    });
     if agents.is_empty() {
         bail!(
             "no coding agent found (looked for ~/.claude, ~/.codex, ~/.cursor, ~/.gemini, ~/.config/opencode and their commands); \
@@ -620,10 +628,20 @@ pub fn text(r: &Report) -> String {
         (false, false) => ("Set up", "for"),
     };
     let names: Vec<&str> = r.agents.iter().map(|a| a.name()).collect();
-    out.push_str(&format!(
-        "{verb} rust-anything {prep} {}\n",
-        names.join(", ")
-    ));
+    // Nothing to change: it was already set up, and "Set up ..." would say it had just been done.
+    let already =
+        !r.remove && !r.changes.is_empty() && r.changes.iter().all(|c| c.action == "unchanged");
+    if already {
+        out.push_str(&format!(
+            "rust-anything is already set up for {}\n",
+            names.join(", ")
+        ));
+    } else {
+        out.push_str(&format!(
+            "{verb} rust-anything {prep} {}\n",
+            names.join(", ")
+        ));
+    }
     let width = r
         .agents
         .iter()
@@ -647,10 +665,11 @@ pub fn text(r: &Report) -> String {
             ));
         }
     }
+    // Only a file that was written needs the agents restarted to pick it up.
     if !r.dry_run
         && r.changes
             .iter()
-            .any(|c| c.action != "removed" && c.action != "absent")
+            .any(|c| c.action == "added" || c.action == "updated")
     {
         out.push_str(&format!(
             "\nThe agents run `{} {}`. Restart them, then ask, for example:\n  \
@@ -683,6 +702,30 @@ mod tests {
             dry_run: false,
             backup: true,
         }
+    }
+
+    #[test]
+    fn an_agent_named_twice_is_set_up_once_in_the_order_it_first_appears() {
+        let home = temp_home("repeated-agent");
+        let mut options = opts(
+            &home,
+            vec![Agent::Cursor, Agent::Claude, Agent::Cursor, Agent::Claude],
+        );
+        options.dry_run = true;
+        let r = setup(&options).unwrap();
+        assert_eq!(r.agents, [Agent::Cursor, Agent::Claude]);
+        // One server change for each agent, and one skill for each agent that has a skill folder.
+        let once = setup(&Options {
+            agents: vec![Agent::Cursor, Agent::Claude],
+            dry_run: true,
+            ..opts(&home, vec![])
+        })
+        .unwrap();
+        assert_eq!(r.changes.len(), once.changes.len());
+        let files: Vec<&PathBuf> = r.changes.iter().map(|c| &c.file).collect();
+        let unique: std::collections::HashSet<&&PathBuf> = files.iter().collect();
+        assert_eq!(unique.len(), files.len(), "a file appears twice: {files:?}");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -1077,6 +1120,50 @@ mod tests {
             again.changes
         );
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_setup_that_changed_nothing_says_so_and_does_not_ask_for_a_restart() {
+        let report = |actions: &[&'static str], remove: bool, dry_run: bool| Report {
+            command: PathBuf::from("/opt/bin/rust-anything"),
+            args: vec!["mcp".into()],
+            agents: vec![Agent::Cursor],
+            changes: actions
+                .iter()
+                .map(|&action| Change {
+                    agent: Agent::Cursor,
+                    file: PathBuf::from("mcp.json"),
+                    action,
+                    backup: None,
+                })
+                .collect(),
+            remove,
+            dry_run,
+        };
+        // A second run: every file already says what it should.
+        let again = text(&report(&["unchanged", "unchanged"], false, false));
+        assert!(
+            again.starts_with("rust-anything is already set up for Cursor\n"),
+            "{again}"
+        );
+        assert!(!again.contains("Restart them"), "{again}");
+        // A file that was written needs the agents restarted, alone or next to unchanged ones.
+        for actions in [&["added"][..], &["updated"], &["unchanged", "added"]] {
+            let first = text(&report(actions, false, false));
+            assert!(
+                first.starts_with("Set up rust-anything for Cursor\n"),
+                "{first}"
+            );
+            assert!(first.contains("Restart them"), "{first}");
+        }
+        // A dry run writes nothing, so it asks for no restart; a removal is not a setup.
+        assert!(!text(&report(&["added"], false, true)).contains("Restart them"));
+        let removal = text(&report(&["removed"], true, false));
+        assert!(
+            removal.starts_with("Removed rust-anything from Cursor\n"),
+            "{removal}"
+        );
+        assert!(!removal.contains("Restart them"), "{removal}");
     }
 
     #[test]
