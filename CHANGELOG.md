@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `analyze` (and `bridge`, which runs it first) parses each imported file once per run instead of
+  once per importer, so a monorepo where a package imports another workspace package no longer
+  takes minutes: LibreChat went from 134 s to 7.3 s in a release build, with identical output
+  (#1026, #1027 by @AyhamJo7).
 - `profile` and `go` say `<path> is a file; `profile` takes the folder of the repository` when
   they get a file, instead of spawning the workload in it and reporting `running node: ... Not a
   directory` as if the interpreter were missing (#950, #985 by @AyhamJo7).
