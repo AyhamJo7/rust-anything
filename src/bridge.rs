@@ -1219,7 +1219,8 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
     }
     let cargo_path = crate_dir.join("Cargo.toml");
     let cargo = std::fs::read_to_string(&cargo_path).context("reading Cargo.toml")?;
-    let cargo = codegen::ensure_deps(&cargo, manifest.kind, &fns).map_err(anyhow::Error::msg)?;
+    let cargo = codegen::ensure_deps(&cargo, manifest.kind, &fns, modules.js)
+        .map_err(anyhow::Error::msg)?;
     let cargo = with_rayon(&manifest, cargo)?;
     files.push(("Cargo.toml".into(), cargo));
     for (path, text) in &files {
