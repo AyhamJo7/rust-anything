@@ -242,7 +242,7 @@ pub(crate) fn generate_cases_salted(
     if let Some(path) = opts.inputs.filter(|_| salt == 0) {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        for (i, line) in text
+        for (i, line) in crate::lang::without_bom(&text)
             .lines()
             .enumerate()
             .filter(|(_, l)| !l.trim().is_empty())

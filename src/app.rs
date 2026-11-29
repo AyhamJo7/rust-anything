@@ -1438,7 +1438,7 @@ fn read_inputs(path: &Path) -> Result<Vec<(Option<String>, Case)>> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut out = Vec::new();
-    for (n, line) in text.lines().enumerate() {
+    for (n, line) in crate::lang::without_bom(&text).lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
@@ -3205,6 +3205,19 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_byte_order_mark_at_the_start_of_an_inputs_file_is_skipped() {
+        // Windows PowerShell 5 (`-Encoding utf8`) and older Notepad save a UTF-8 file with one.
+        let path =
+            std::env::temp_dir().join(format!("ra-app-inputs-bom-{}.jsonl", std::process::id()));
+        std::fs::write(&path, "\u{feff}{\"name\": \"hi\", \"args\": [\"a\"]}\n").unwrap();
+        let read = read_inputs(&path);
+        std::fs::remove_file(&path).unwrap();
+        let cases = read.unwrap();
+        assert_eq!(cases.len(), 1);
+        assert_eq!(cases[0].0.as_deref(), Some("hi"));
+    }
 
     #[test]
     fn removed_paths_are_written_with_forward_slashes() {
