@@ -26,7 +26,7 @@ Rust, and the traps that made recorded cases differ.
 
 Tools: the `rust-anything` CLI, or the same steps as MCP tools (`rust-anything mcp`): `go`,
 `profile`, `analyze`, `bridge`, `refresh`, `record`, `build`, `diff`, `bench`, `shadow`, `gate`,
-`enable`, `disable`, `report`, `rules`, and for a whole app `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift`, `app_drift`.
+`enable`, `disable`, `report`, `rules`, `fuzz`, `map`, `log`, `package`, and for a whole app `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift`, `app_drift`.
 If the MCP tools are not available, use the CLI; if `rust-anything` is not installed, ask the user
 to install it (`cargo install rust-anything`) and run
 `rust-anything setup`, then restart the agent. When a step fails because a runtime, the agent
@@ -211,7 +211,9 @@ rust-anything shadow <crate>                   # drop-in with the original's API
 
 Load the shadow where the app loaded the original. `RUST_ANYTHING_MODE=shadow` (default) returns the
 original's results and reports Rust mismatches; `new` switches to Rust; `old` turns Rust off.
-The public API does not change.
+The public API does not change. PHP, C#, PowerShell and Swift have no shadow module: `shadow`
+refuses them and names what to do instead once `diff` passes (require or compile the generated
+wrapper in place of the original; for PowerShell, `enable`).
 
 For TS/JS, Python and PowerShell, `rust-anything enable <crate>` switches a gated unit on in place instead: one
 marked block in the original files rebinds its functions to Rust for every caller.

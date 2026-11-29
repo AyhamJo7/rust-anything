@@ -303,8 +303,35 @@ pub fn resolve(
     index: &std::collections::HashMap<&str, usize>,
     ws: &crate::ts::discover::Workspace,
 ) -> Resolution {
+    resolve_cached(lang, from, spec, index, ws, &ResolveCache::default())
+}
+
+/// Lookup tables for [`resolve_cached`] that a run builds once, on first use by the language
+/// that needs them, instead of once per import.
+#[derive(Default)]
+pub struct ResolveCache<'a> {
+    python: std::cell::OnceCell<python::PathIndex<'a>>,
+}
+
+/// [`resolve`] sharing the tables of `cache` with every other call that uses it. Keep one cache
+/// per run over one `index` and `ws`: it does not notice either changing.
+pub fn resolve_cached<'a>(
+    lang: Lang,
+    from: &str,
+    spec: &str,
+    index: &std::collections::HashMap<&'a str, usize>,
+    ws: &'a crate::ts::discover::Workspace,
+    cache: &ResolveCache<'a>,
+) -> Resolution {
     match lang {
-        Lang::Python => match python::resolve(from, spec, index, ws) {
+        Lang::Python => match python::resolve_with(
+            from,
+            spec,
+            index,
+            cache
+                .python
+                .get_or_init(|| python::PathIndex::new(index, ws)),
+        ) {
             python::Resolution::File(i) => Resolution::File(i),
             python::Resolution::External(n) => Resolution::External(n),
             python::Resolution::Stdlib => Resolution::Stdlib,

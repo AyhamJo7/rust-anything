@@ -30,6 +30,7 @@ where the language allows it:
 | C# | a full .NET type name | every loaded assembly (`Acme.Errors.ParseError`, a nested type as `Acme.Parser+ParseException`) | `InvalidOperationException` |
 | PHP | a class name with `\` separators | `class_exists`, and it must be a `Throwable` | `RuntimeException` |
 | PowerShell | a .NET type name | `-as [type]`, and it must be an `Exception` | `RuntimeException` |
+| Swift | a name, kept as text | not looked up: always thrown as `<Crate>Error` (`foo-rs` gives `FooRsError`) with the name as `typeName` and the message as `message` | — |
 
 The names matter beyond the message: several drivers compare the error type as well as the text,
 so `Err("ParseError: bad")` against an original that raises `Acme.Errors.ParseError` fails those
@@ -133,6 +134,7 @@ installs each one:
 | PHP 8+ with the FFI extension (`ext-ffi`) | PHP units (record, diff and the generated `php/` wrapper), and the PHP whole-app path |
 | The .NET SDK (`dotnet`) | C# units (record, diff and the generated `cs/` wrapper), and the C# whole-app path |
 | PowerShell 7.4+ (`pwsh`) | PowerShell units (record, diff and the generated `pwsh` driver) |
+| Swift 5.9+ (`swiftc`) | Swift units (record, diff and the generated `swift/` wrapper) |
 
 A missing optional runtime skips its tests instead of failing them; `RUST_ANYTHING_REQUIRE` makes
 them fail. See [Install](install.md#install).
