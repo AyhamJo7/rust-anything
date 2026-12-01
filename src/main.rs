@@ -2362,6 +2362,11 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                     outcome.duplicate_inputs.join(", ")
                 );
             }
+            if let Some(last) = &outcome.same_failure {
+                say!(
+                    "Warning: every case failed with the same exit code and the same error, which ends `{last}`: the original may never have run. Check the command (a missing module, a wrong path) before porting against this recording."
+                );
+            }
             for (kind, what) in [
                 (
                     app::NoiseKind::Lines,
