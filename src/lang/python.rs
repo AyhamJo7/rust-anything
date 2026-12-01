@@ -190,11 +190,12 @@ fn is_string_literal(node: Node) -> bool {
     match node.kind() {
         "string" | "concatenated_string" => true,
         "parenthesized_expression" => {
-            // Comments are extras in tree-sitter's Python grammar: `("%s"  # note\n) % x`.
+            // Comments and `\` line continuations are extras in tree-sitter's Python grammar:
+            // `("%s"  # note\n) % x`.
             let mut cursor = node.walk();
             let inner: Vec<Node> = node
                 .named_children(&mut cursor)
-                .filter(|c| c.kind() != "comment")
+                .filter(|c| !c.is_extra())
                 .collect();
             matches!(inner.as_slice(), [only] if is_string_literal(*only))
         }
@@ -2260,7 +2261,7 @@ mod tests {
     fn percent_formatting_of_a_string_literal_is_not_modulo() {
         let facts = scan(
             "a = 'x=%s' % x\nb = ('x=%s, '\n     'y=%s' % (x, y))\nc = (\"%d\" \"%d\") % (1, 2)\n\
-             d = b'%d' % 3\ne = 7 % n\nf = name % n\nt %= 4\ng = ('%s'  # note\n     ) % x\n",
+             d = b'%d' % 3\ne = 7 % n\nf = name % n\nt %= 4\ng = ('%s'  # note\n     ) % x\nh = ('%s' \\\n     ) % x\n",
         );
         assert_eq!(
             facts.risks.get(&Risk::DivisionSemantics).map(Vec::as_slice),
