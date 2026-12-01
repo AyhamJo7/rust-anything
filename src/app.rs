@@ -2907,6 +2907,57 @@ pub(crate) fn cases_with_normalized_file_names(
     Ok(cases)
 }
 
+/// Whether a normalizer pattern can match a line break. Its `[..]` then stands for several
+/// lines, which trycmd (a wildcard inside one line) cannot match again.
+pub(crate) fn spans_lines(pattern: &str) -> bool {
+    use regex_syntax::hir::{Class, Hir, HirKind};
+    fn walk(hir: &Hir) -> bool {
+        match hir.kind() {
+            HirKind::Literal(lit) => lit.0.contains(&b'\n'),
+            HirKind::Class(Class::Unicode(class)) => class
+                .ranges()
+                .iter()
+                .any(|r| r.start() <= '\n' && '\n' <= r.end()),
+            HirKind::Class(Class::Bytes(class)) => class
+                .ranges()
+                .iter()
+                .any(|r| r.start() <= b'\n' && b'\n' <= r.end()),
+            HirKind::Repetition(rep) => walk(&rep.sub),
+            HirKind::Capture(cap) => walk(&cap.sub),
+            HirKind::Concat(all) | HirKind::Alternation(all) => all.iter().any(walk),
+            HirKind::Empty | HirKind::Look(_) => false,
+        }
+    }
+    regex_syntax::parse(pattern).is_ok_and(|hir| walk(&hir))
+}
+
+/// The cases trycmd cannot check because a saved normalizer that spans lines may have rewritten
+/// what they print: with such a normalizer, every case whose standard output or error holds a
+/// `[..]`.
+pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec<String> {
+    if !config.normalizers.values().any(|p| spans_lines(p)) {
+        return Vec::new();
+    }
+    let mut cases = BTreeSet::new();
+    for entry in std::fs::read_dir(cases_dir(repo))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let Some(case) = file
+            .strip_suffix(".stdout")
+            .or_else(|| file.strip_suffix(".stderr"))
+        else {
+            continue;
+        };
+        if std::fs::read_to_string(entry.path()).is_ok_and(|text| text.contains("[..]")) {
+            cases.insert(case.to_string());
+        }
+    }
+    cases.into_iter().collect()
+}
+
 fn load_spec(dir: &Path, path: &Path) -> Result<Spec> {
     let name = path
         .file_stem()
@@ -4610,6 +4661,52 @@ mod tests {
         assert_eq!(found, ["named", "plain"]);
         config.normalize.push("nope".into());
         assert!(Normalizers::new(&config).is_err());
+    }
+
+    #[test]
+    fn a_normalizer_across_lines_leaves_its_cases_to_replay() {
+        assert!(spans_lines(
+            r"Traceback \(most recent call last\):\n(?:  [^\n]*\n)*"
+        ));
+        assert!(spans_lines(r"[^x]+"));
+        assert!(spans_lines(r"\s+"));
+        assert!(!spans_lines(TIMESTAMP));
+        assert!(!spans_lines(r"id-[0-9]+"));
+        assert!(!spans_lines(r".*"));
+        let repo = temp_dir("across-lines").unwrap();
+        let dir = cases_dir(&repo);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in [
+            ("crash.stderr", "[..]ValueError: bad\n"),
+            ("noise.stdout", "took [..] ms\n"),
+            ("plain.stdout", "42\n"),
+            ("plain.stderr", ""),
+        ] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let mut config = Config {
+            schema: SCHEMA.to_string(),
+            name: "app".to_string(),
+            run: Vec::new(),
+            normalize: vec!["timestamps".into()],
+            normalizers: BTreeMap::from([("id".to_string(), r"id-[0-9]+".to_string())]),
+            timeout_secs: 30,
+            http: None,
+            float_tolerance: None,
+            float_files: BTreeMap::new(),
+            unordered: BTreeMap::new(),
+            effects: None,
+            fresh: Vec::new(),
+            recorded: Vec::new(),
+        };
+        assert!(cases_normalized_across_lines(&repo, &config).is_empty());
+        config.normalizers.insert(
+            "traceback".into(),
+            r"Traceback \(most recent call last\):\n(?:  [^\n]*\n)*".into(),
+        );
+        let found = cases_normalized_across_lines(&repo, &config);
+        std::fs::remove_dir_all(&repo).unwrap();
+        assert_eq!(found, ["crash", "noise"]);
     }
 
     #[test]

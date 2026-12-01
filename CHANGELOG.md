@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `app lift` no longer fails its `cargo test` on a normalizer that spans lines (a traceback's
+  frames folded into one `[..]`): trycmd reads `[..]` inside one line only, so the cases whose
+  output holds a `[..]` are skipped in `rust/app/tests/app_cases.rs` when such a normalizer is
+  saved, `app replay` keeps checking them, and the "replay in CI" note counts them (#1134).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
