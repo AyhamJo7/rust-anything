@@ -1499,11 +1499,13 @@ fn unused_dev_tools_in_requirements_ask_no_decision() {
     let report = analyze(&root).unwrap();
     let app = rust_anything::whole_app::whole_app(&root, &report);
     std::fs::remove_dir_all(&root).unwrap();
-    let asked: Vec<&str> = app.decisions.iter().map(|d| d.question.as_str()).collect();
     for tool in ["wheel", "pytest", "pytest-cov", "hypothesis", "setuptools"] {
         assert!(
-            !asked.iter().any(|q| q.contains(&format!("{tool} ("))),
-            "{tool} is test or build tooling no unit imports: {asked:#?}"
+            !app.decisions
+                .iter()
+                .any(|d| d.topic == format!("dependency {tool}")),
+            "{tool}: {:#?}",
+            app.decisions
         );
         assert!(
             app.dependencies

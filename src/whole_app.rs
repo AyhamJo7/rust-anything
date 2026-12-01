@@ -389,8 +389,8 @@ pub fn whole_app(root: &Path, report: &Report) -> WholeApp {
     let declared = declared(root, lang);
     let imported: BTreeSet<&String> = report.units.iter().flat_map(|u| &u.external_deps).collect();
     let key = |name: &str| match crate_for(lang, name) {
-        Some(m) => (Some(m.row), String::new()),
-        None => (None, name.to_string()),
+        Some(m) if !m.tooling => (Some(m.row), String::new()),
+        _ => (None, name.to_string()),
     };
     let mut joined: BTreeMap<(Option<usize>, String), Dependency> = BTreeMap::new();
     for name in imported.into_iter().chain(&declared) {
