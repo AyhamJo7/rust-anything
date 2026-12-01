@@ -1473,3 +1473,44 @@ fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
     assert_eq!(json["bridge"], "fiddle", "{json}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn unused_dev_tools_in_requirements_ask_no_decision() {
+    // jmespath.py's layout: `setup.py` declares nothing, `requirements.txt` is the dev environment.
+    let root = std::env::temp_dir().join(format!("ra-devtools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    std::fs::write(
+        root.join("setup.py"),
+        "from setuptools import setup\nsetup(name='pkg', packages=['pkg'])\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("requirements.txt"),
+        "wheel==0.45.1\npytest==8.4.1\npytest-cov==3.0.0\nhypothesis==5.35.4\n\
+         setuptools==71.1.0 ; python_version >= '3.12'\nrequests>=2\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("pkg/__init__.py"),
+        "import requests\n\n\ndef fetch(url):\n    return requests.get(url).text\n",
+    )
+    .unwrap();
+    let report = analyze(&root).unwrap();
+    let app = rust_anything::whole_app::whole_app(&root, &report);
+    std::fs::remove_dir_all(&root).unwrap();
+    let asked: Vec<&str> = app.decisions.iter().map(|d| d.question.as_str()).collect();
+    for tool in ["wheel", "pytest", "pytest-cov", "hypothesis", "setuptools"] {
+        assert!(
+            !asked.iter().any(|q| q.contains(&format!("{tool} ("))),
+            "{tool} is test or build tooling no unit imports: {asked:#?}"
+        );
+        assert!(
+            app.dependencies
+                .iter()
+                .any(|d| d.names.iter().any(|n| n == tool)),
+            "{tool} is still listed: {:?}",
+            app.dependencies
+        );
+    }
+}

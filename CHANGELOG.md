@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `analyze --whole-app` no longer asks a decision for a Python test, build or lint tool that no
+  unit imports (`pytest-cov`, `setuptools`, `wheel`, `coverage`, `tox`, `ruff`... from a dev
+  `requirements.txt`): the crate table marks the tooling row with `tooling = true`, and such a
+  dependency is still listed. jmespath.py went from six dependency decisions to one (#1136).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
