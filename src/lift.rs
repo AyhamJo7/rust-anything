@@ -396,6 +396,32 @@ fn trycmd_skips<'a>(
     skipped
 }
 
+/// After `app record` re-records a lifted app, rewrite `rust/app/tests/app_cases.rs` so it skips
+/// the cases trycmd cannot check in the new recording, as `app lift` chose them for the old one.
+/// Returns how many cases it skips, or `None` when there is no lifted trycmd test to rewrite.
+pub fn refresh_cases_test(repo: &Path) -> Result<Option<usize>> {
+    let app_dir = repo.join(APP_DIR);
+    let test = app_dir.join("tests/app_cases.rs");
+    if !test.is_file() || !State::load(repo)?.lifted {
+        return Ok(None);
+    }
+    let Some(config) = app::Config::load(repo)? else {
+        return Ok(None);
+    };
+    let doc: DocumentMut = std::fs::read_to_string(app_dir.join("Cargo.toml"))?.parse()?;
+    let binary = doc["package"]["name"]
+        .as_str()
+        .context("rust/app/Cargo.toml has no package name")?;
+    let unordered: Vec<&String> = config.unordered.keys().collect();
+    let renamed = app::cases_with_normalized_file_names(repo, &config)?;
+    let across = app::cases_normalized_across_lines(repo, &config);
+    let skipped = trycmd_skips(&unordered, &renamed, &across);
+    let reset = config.effects.as_ref().and_then(|e| e.db_reset.as_deref());
+    std::fs::write(&test, cases_test_rs(&config.name, binary, &skipped, reset))?;
+    front_door::rustfmt(&test);
+    Ok(Some(skipped.len()))
+}
+
 /// `rust/app/tests/app_cases.rs`: the recorded cases through trycmd. A recording that resets
 /// state before each case (`--db-reset`) cannot be run that way, since trycmd has no hook to run
 /// the reset: the test stays, ignored, and says where the cases are run.
@@ -1758,6 +1784,51 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn re_recording_a_lifted_app_refreshes_its_trycmd_skips() {
+        let repo = crate::app::temp_dir("lift-refresh-skips").unwrap();
+        let app_dir = repo.join(APP_DIR);
+        let cases = repo.join(crate::app::CASES_DIR);
+        std::fs::create_dir_all(app_dir.join("tests")).unwrap();
+        std::fs::create_dir_all(&cases).unwrap();
+        std::fs::write(
+            app_dir.join("Cargo.toml"),
+            "[package]\nname = \"tool-app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let state = |lifted: bool| {
+            format!(
+                "{{\"schema\":\"rust-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":{lifted},\"kind\":\"cli\"}}\n"
+            )
+        };
+        let test = app_dir.join("tests/app_cases.rs");
+        let stale = cases_test_rs("tool", "tool-app", &[], None);
+        std::fs::write(&test, &stale).unwrap();
+        // A case the new recording found unordered, which the test written at lift time runs.
+        std::fs::write(
+            cases.join(crate::app::CONFIG_FILE),
+            r#"{"schema":"s","name":"tool","run":["x"],"unordered":{"listing":["stdout"]}}"#,
+        )
+        .unwrap();
+
+        std::fs::write(app_dir.join(STATE_FILE), state(false)).unwrap();
+        assert_eq!(refresh_cases_test(&repo).unwrap(), None, "not lifted yet");
+        assert_eq!(std::fs::read_to_string(&test).unwrap(), stale);
+
+        std::fs::write(app_dir.join(STATE_FILE), state(true)).unwrap();
+        assert_eq!(refresh_cases_test(&repo).unwrap(), Some(1));
+        let refreshed = std::fs::read_to_string(&test).unwrap();
+        assert!(
+            refreshed.contains(".skip(\"../app-cases/listing.toml\")"),
+            "{refreshed}"
+        );
+        assert!(
+            refreshed.contains("env!(\"CARGO_BIN_EXE_tool-app\")"),
+            "{refreshed}"
+        );
+        std::fs::remove_dir_all(&repo).unwrap();
+    }
+
     #[test]
     fn a_recording_that_resets_state_gets_an_ignored_cases_test() {
         let slow = "slow".to_string();

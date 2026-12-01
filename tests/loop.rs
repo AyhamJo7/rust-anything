@@ -214,6 +214,76 @@ fn record_rejects_a_device_on_host_before_saving_settings() {
     assert_eq!(before, after, "record changed the manifest");
 }
 
+/// #1050: after its summary, `record` says which functions decode a parameter, since generated
+/// strings rarely get past the decode.
+#[test]
+fn record_points_a_decoded_parameter_at_inputs() {
+    if !common::have("node") {
+        return;
+    }
+    let repo = std::env::temp_dir().join(format!("rust-anything-decoded-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::write(
+        repo.join("package.json"),
+        r#"{ "name": "decoded", "private": true, "type": "module" }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("src/payload.ts"),
+        "export function payloadDate(raw: string): string | null {\n  \
+         try {\n    \
+         const at = JSON.parse(Buffer.from(raw, \"base64url\").toString(\"utf8\")).at;\n    \
+         const ms = Date.parse(at);\n    \
+         return Number.isFinite(ms) ? new Date(ms).toISOString() : null;\n  \
+         } catch { return null; }\n}\n\
+         export function build(at: string): string {\n  return JSON.stringify({ at })\n}\n",
+    )
+    .unwrap();
+    let dir = repo.join("rust/unit");
+    bridge::bridge(&bridge::Options {
+        root: &repo,
+        unit: "src/payload.ts",
+        kind: Some(Kind::Napi),
+        out: Some(dir.clone()),
+        name: Some("decoded-rs".into()),
+        force: false,
+        keep: Vec::new(),
+        lang: None,
+        batch: Vec::new(),
+        as_json: Vec::new(),
+        allocator: Default::default(),
+    })
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+        .arg("record")
+        .arg(&dir)
+        .args(["--count", "5"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&repo).unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.contains("Decoded inside"))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "Decoded inside: payloadDate (`raw`): most generated values fail the decode; give real \
+          payloads with `--inputs`"
+        ],
+        "{stdout}"
+    );
+    let summary = stdout.find("Recorded ").unwrap();
+    assert!(stdout.find(lines[0]).unwrap() > summary, "{stdout}");
+}
+
 #[test]
 fn record_and_diff_catch_a_behavior_change() {
     if !common::have("node") {

@@ -219,6 +219,7 @@ Runs the original's code or commands.
 | `keep` | string |  | Append the mismatching fresh cases, or all of them, to cases.jsonl. |
 | `resolve_from` | string |  | Resolve npm packages the original imports from this folder's node_modules. |
 | `sandbox` | boolean |  | Run the original in every round as record's sandbox does: no network, its repository read-only and a CPU limit and, on Linux only, a memory limit. Fails when bubblewrap (Linux) or sandbox-exec (macOS) is missing rather than fuzzing unsandboxed. |
+| `generator` | string |  | Command that prints each round's inputs in record's --inputs format ({"fn": .., "args": [..]}, kwargs and class lines), in place of the built-in generator; it runs with RUST_ANYTHING_SEED and RUST_ANYTHING_CASES set, so a seed replays it. A non-zero exit or a bad line fails the run. |
 | `node_args` | string[] |  | Extra arguments for node, e.g. ["--import=tsx"]. |
 
 ## Generate shadow module

@@ -730,18 +730,10 @@ fn run_in(
         (out_reader.finish(), err_reader.finish())
     };
 
-    let mut cwd_forms = vec![work.to_string_lossy().into_owned()];
-    if let Ok(real) = work.canonical() {
-        cwd_forms.insert(0, real.to_string_lossy().into_owned());
-    }
+    let cwd_forms = cwd_forms(&work);
     let redact = |bytes: Vec<u8>| -> Vec<u8> {
         match String::from_utf8(bytes) {
-            Ok(mut text) => {
-                for form in &cwd_forms {
-                    text = text.replace(form.as_str(), "[CWD]");
-                }
-                text.into_bytes()
-            }
+            Ok(text) => redact_cwd(text, &cwd_forms).into_bytes(),
             Err(e) => e.into_bytes(),
         }
     };
@@ -977,6 +969,35 @@ pub fn cli_root_arg(root: &Path) -> String {
     } else {
         format!(" {}", shell_quote(&root.display().to_string()))
     }
+}
+
+/// The spellings of the case's folder that become `[CWD]`: resolved, as given, and each of those
+/// with its backslashes doubled.
+fn cwd_forms(work: &Path) -> Vec<String> {
+    let mut forms = vec![work.to_string_lossy().into_owned()];
+    if let Ok(real) = work.canonical() {
+        forms.insert(0, real.to_string_lossy().into_owned());
+    }
+    with_escaped_backslashes(forms)
+}
+
+/// `forms`, then each one that holds a `\` with it doubled, the way a JSON string or a JS error's
+/// `path` prints a Windows path.
+fn with_escaped_backslashes(mut forms: Vec<String>) -> Vec<String> {
+    let escaped: Vec<String> = forms
+        .iter()
+        .filter(|f| f.contains('\\'))
+        .map(|f| f.replace('\\', r"\\"))
+        .collect();
+    forms.extend(escaped);
+    forms
+}
+
+fn redact_cwd(mut text: String, forms: &[String]) -> String {
+    for form in forms {
+        text = text.replace(form.as_str(), "[CWD]");
+    }
+    text
 }
 
 /// The lines of `text`, each as it is: a `\r` stays, and a lone `\n` is one empty line, not none.
@@ -1870,6 +1891,10 @@ pub struct RecordOutcome {
     pub cases: usize,
     pub examples: usize,
     pub inputs: usize,
+    /// `--inputs` lines not recorded because an earlier case had the same arguments, stdin,
+    /// environment and files: each as `name (the case it repeats)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duplicate_inputs: Vec<String>,
     /// Runs with no arguments, recorded because no examples or inputs were found (the
     /// `no-args` case).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -2331,12 +2356,68 @@ impl Drop for PendingSnapshot {
     }
 }
 
+/// Per-repository lock held across `app::record`, so two concurrent records of one repository take
+/// turns instead of racing on `cases_dir` or `.pending` snapshots.
+struct AppRecordLock(Option<(std::fs::File, PathBuf)>);
+
+thread_local! {
+    static APP_RECORD_HELD: std::cell::RefCell<Vec<PathBuf>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl AppRecordLock {
+    fn take(repo: &Path) -> Result<Self> {
+        let lock_dir = repo.join("target").join("rust-anything");
+        std::fs::create_dir_all(&lock_dir)
+            .with_context(|| format!("creating {}", lock_dir.display()))?;
+        let path = lock_dir.join("app-record.lock");
+        if APP_RECORD_HELD.with(|held| held.borrow().iter().any(|p| p == &path)) {
+            return Ok(Self(None));
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("opening {}", path.display()))?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if crate::mcp::cancelled() => {
+                    bail!("the wait for the app recording lock was stopped: the call was cancelled")
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+            }
+        }
+        APP_RECORD_HELD.with(|held| held.borrow_mut().push(path.clone()));
+        Ok(Self(Some((file, path))))
+    }
+}
+
+impl Drop for AppRecordLock {
+    fn drop(&mut self) {
+        if let Some((file, path)) = self.0.take() {
+            let _ = file.unlock();
+            APP_RECORD_HELD.with(|held| {
+                let mut held = held.borrow_mut();
+                if let Some(pos) = held.iter().rposition(|p| p == &path) {
+                    held.remove(pos);
+                }
+            });
+        }
+    }
+}
+
 pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     check_timeout(opts.timeout_secs)?;
     let repo = opts
         .repo
         .canonical()
         .with_context(|| format!("no folder {}", opts.repo.display()))?;
+    let _record_lock = AppRecordLock::take(&repo)?;
     let existing = Config::load(&repo)?;
     // The names the last recording wrote, and whether it wrote them to `http/` or to the CLI
     // folder: they are a recording's only in that folder.
@@ -2486,11 +2567,12 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         None => Vec::new(),
     };
     let mut planned: Vec<(String, Case)> = Vec::new();
-    let mut seen = BTreeSet::new();
+    // Each planned case's name by its key, so a repeated input can name the case it repeats.
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut taken = BTreeSet::new();
     let mut push = |prefix: &str, n: usize, given: Option<String>, case: Case| {
-        if !seen.insert(case.key()) {
-            return false;
+        if let Some(first) = seen.get(&case.key()) {
+            return Err(first.clone());
         }
         let base_name = match given {
             Some(g) if !given_slug(&g).is_empty() => given_slug(&g),
@@ -2500,27 +2582,41 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
             },
         };
         let name = reserve_case_name(&mut taken, base_name, n);
+        seen.insert(case.key(), name.clone());
         planned.push((name, case));
-        true
+        Ok(())
     };
     let mut bases = Vec::new();
     let mut counts = [0usize; 3];
     for case in examples {
-        if push("example", counts[0] + 1, None, case.clone()) {
+        if push("example", counts[0] + 1, None, case.clone()).is_ok() {
             counts[0] += 1;
             bases.push(case);
         }
     }
+    // An input line that repeats an earlier case (same arguments, stdin, environment and files)
+    // is not run again; the outcome names it and the case it repeats.
+    let mut duplicate_inputs = Vec::new();
     for (given, case) in inputs {
-        if push("input", counts[1] + 1, given, case.clone()) {
-            counts[1] += 1;
-            bases.push(case);
+        let label = given
+            .clone()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| match case.args.join(" ") {
+                joined if joined.is_empty() => "(no arguments)".to_string(),
+                joined => joined,
+            });
+        match push("input", counts[1] + 1, given, case.clone()) {
+            Ok(()) => {
+                counts[1] += 1;
+                bases.push(case);
+            }
+            Err(first) => duplicate_inputs.push(format!("{label} ({first})")),
         }
     }
     let mut no_args_fallback = false;
     if bases.is_empty() {
         let case = Case::new(Vec::new());
-        if push("example", 1, Some("no-args".to_string()), case.clone()) {
+        if push("example", 1, Some("no-args".to_string()), case.clone()).is_ok() {
             no_args_fallback = true;
         }
         bases.push(case);
@@ -2530,7 +2626,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         let (traps, dropped) = trap_cases(&bases);
         traps_dropped = dropped;
         for case in traps {
-            if push("trap", counts[2] + 1, None, case) {
+            if push("trap", counts[2] + 1, None, case).is_ok() {
                 counts[2] += 1;
             }
         }
@@ -2581,6 +2677,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         cases: 0,
         examples: counts[0],
         inputs: counts[1],
+        duplicate_inputs,
         no_args: 0,
         traps: counts[2],
         traps_dropped,
@@ -4073,6 +4170,35 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    struct KillOnDrop(u32);
+
+    #[cfg(unix)]
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &self.0.to_string()])
+                .status();
+        }
+    }
+
+    #[cfg(unix)]
+    fn wait_until_gone(pid: u32) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            let alive = std::process::Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+            if !alive {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
     use super::*;
 
     #[test]
@@ -4131,6 +4257,49 @@ mod tests {
         assert_eq!(shell_quote("$HOME"), "'$HOME'");
         assert_eq!(shell_quote("*.rs"), "'*.rs'");
         assert_eq!(shell_quote("a;b"), "'a;b'");
+    }
+
+    #[test]
+    fn the_case_folder_is_redacted_where_a_program_escapes_its_backslashes() {
+        let work = r"C:\Users\me\AppData\Local\Temp\rust-anything-app-run-4242-7\cwd";
+        let forms = with_escaped_backslashes(vec![work.to_string()]);
+        // Node's ENOENT error: the message has the plain path, the `path` field the escaped one.
+        let stderr = format!(
+            "Error: ENOENT: no such file or directory, open '{work}\\notes.txt'\n  path: '{}\\\\notes.txt'\n",
+            work.replace('\\', r"\\")
+        );
+        assert_eq!(
+            redact_cwd(stderr, &forms),
+            "Error: ENOENT: no such file or directory, open '[CWD]\\notes.txt'\n  path: '[CWD]\\\\notes.txt'\n"
+        );
+        let json = format!("{{\"cwd\":\"{}\"}}", work.replace('\\', r"\\"));
+        assert_eq!(redact_cwd(json, &forms), r#"{"cwd":"[CWD]"}"#);
+        // Another folder that only shares a prefix with the case folder stays.
+        let other = r"C:\Users\me\AppData\Local\Temp\other".to_string();
+        assert_eq!(redact_cwd(other.clone(), &forms), other);
+
+        let posix = "/tmp/rust-anything-app-run-4242-7/cwd";
+        let forms = with_escaped_backslashes(vec![posix.to_string()]);
+        assert_eq!(forms, [posix]);
+        assert_eq!(
+            redact_cwd(format!("open '{posix}/notes.txt'"), &forms),
+            "open '[CWD]/notes.txt'"
+        );
+    }
+
+    #[test]
+    fn a_case_folder_with_a_backslash_is_redacted_plain_and_doubled() {
+        let root = temp_dir("cwd-forms").unwrap();
+        // Nested folders on Windows, one folder whose name holds a backslash elsewhere: either
+        // way the path has a `\` to double.
+        let work = root.join(r"case\cwd");
+        std::fs::create_dir_all(&work).unwrap();
+        let forms = cwd_forms(&work);
+        let shown = work.canonical().unwrap().to_string_lossy().into_owned();
+        let doubled = shown.replace('\\', r"\\");
+        let redacted = redact_cwd(format!("{shown}\n{{\"cwd\":\"{doubled}\"}}\n"), &forms);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(redacted, "[CWD]\n{\"cwd\":\"[CWD]\"}\n");
     }
 
     #[test]
@@ -4252,6 +4421,7 @@ mod tests {
     fn a_cancelled_call_stops_its_cases_on_every_worker() {
         let dir = temp_dir("app-cancel").unwrap();
         let started = dir.join("started");
+        let pidfile = dir.join("pids");
         let call = crate::mcp::as_call();
         let cancel = call.canceller();
         let watched = started.clone();
@@ -4264,7 +4434,11 @@ mod tests {
         let command = [
             "/bin/sh".into(),
             "-c".into(),
-            format!("touch '{}'; sleep 30", started.display()),
+            format!(
+                "sleep 30 & echo $! >> '{}'; touch '{}'; wait",
+                pidfile.display(),
+                started.display()
+            ),
         ];
         let start = Instant::now();
         let runs = par_map(&[0, 1], |_| {
@@ -4280,6 +4454,12 @@ mod tests {
         });
         canceller.join().unwrap();
         drop(call);
+        let pids: Vec<u32> = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .lines()
+            .map(|line| line.trim().parse().unwrap())
+            .collect();
+        let _reap: Vec<KillOnDrop> = pids.iter().copied().map(KillOnDrop).collect();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
             start.elapsed() < Duration::from_secs(10),
@@ -4287,6 +4467,9 @@ mod tests {
             start.elapsed()
         );
         assert!(runs.iter().all(Result::is_err));
+        for pid in pids {
+            assert!(wait_until_gone(pid), "descendant {pid} is still running");
+        }
     }
 
     #[cfg(unix)]
@@ -4294,6 +4477,7 @@ mod tests {
     fn a_cancelled_call_does_not_wait_for_a_detached_child_holding_stdout() {
         let dir = temp_dir("app-cancel-detached").unwrap();
         let started = dir.join("started");
+        let pidfile = dir.join("pid");
         let call = crate::mcp::as_call();
         let cancel = call.canceller();
         let watched = started.clone();
@@ -4308,7 +4492,8 @@ mod tests {
             "/bin/sh".into(),
             "-c".into(),
             format!(
-                "perl -e 'setpgrp(0,0); sleep 15' & touch '{}'; exit 0",
+                "perl -e 'setpgrp(0,0); sleep 15' & echo $! > '{}'; touch '{}'; exit 0",
+                pidfile.display(),
                 started.display()
             ),
         ];
@@ -4324,6 +4509,12 @@ mod tests {
         );
         canceller.join().unwrap();
         drop(call);
+        let pid = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        let _reap = KillOnDrop(pid);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
             start.elapsed() < Duration::from_secs(10),

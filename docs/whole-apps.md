@@ -99,7 +99,9 @@ rust-anything app replay . --build "target/release/mytool"
   (`{"name", "args", "stdin", "env", "files", "remove"}`; `remove` deletes paths from the
   `--fresh` copy before the case runs), and semantic traps derived from those cases
   (non-ASCII and emoji strings, negative division and modulo, overflow, large and tiny floats,
-  map order, missing files). Each case runs twice; what differs between the two runs becomes a
+  map order, missing files). An input line that repeats an earlier case (the same arguments,
+  stdin, environment and files) is not recorded again: the summary counts it and names the case
+  it repeats. Each case runs twice; what differs between the two runs becomes a
   `[..]` wildcard (a line of another length, a `...` line), and `app record` fails when the original
   prints `[..]` or a `...` line itself in a field where its two runs also differ. `--normalize timestamps|uuids|key-order` or `--normalize name=regex` adds
   normalizers, saved with the cases. A normalizer applies to the names of written files
@@ -205,7 +207,8 @@ rust-anything app lift .
 - On a copy first, it removes the fallback path and the kill switches, turns each unit crate into
   a plain library of `rust/app` (no `cdylib`, bindings or generated wrappers), and adds
   `rust/app/tests/app_cases.rs`, which runs `rust/app-cases` with trycmd on `cargo test`, so CI
-  needs nothing but cargo.
+  needs nothing but cargo. It skips the cases trycmd cannot check, which `app replay` still does;
+  recording again after the lift (`app record`) rewrites those skips for the new cases.
 - Then it runs the lift checklist: fmt, clippy `-D warnings` and tests on every unit and on
   `rust/app`, every target named in `rust/DECISIONS.md` built or checked where it is installed,
   files read at run time and asset folders not embedded, and replay on the pure binary. Only when
