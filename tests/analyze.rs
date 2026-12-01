@@ -1496,14 +1496,20 @@ fn unused_dev_tools_in_requirements_ask_no_decision() {
         "import requests\n\n\ndef fetch(url):\n    return requests.get(url).text\n",
     )
     .unwrap();
+    std::fs::write(
+        root.join("pkg/release.py"),
+        "import setuptools\n\n\ndef version():\n    return setuptools.__version__\n",
+    )
+    .unwrap();
     let report = analyze(&root).unwrap();
     let app = rust_anything::whole_app::whole_app(&root, &report);
     std::fs::remove_dir_all(&root).unwrap();
     for tool in ["wheel", "pytest", "pytest-cov", "hypothesis", "setuptools"] {
-        assert!(
-            !app.decisions
+        assert_eq!(
+            app.decisions
                 .iter()
                 .any(|d| d.topic == format!("dependency {tool}")),
+            tool == "setuptools",
             "{tool}: {:#?}",
             app.decisions
         );
