@@ -197,13 +197,20 @@ pub(crate) fn ident(name: &str) -> String {
 }
 
 /// The commands (first arguments of cases the original ran successfully) and the flags seen with
-/// each; the key `""` holds the flags of an app without commands.
+/// each; the key `""` holds the flags of an app without commands. A successful case whose first
+/// argument is neither a word nor a flag (`foo.bar[0]`, `./x.json`) shows that the first argument
+/// is the app's own free text, so the words there are values too and the app has no commands.
 fn infer_cli(
     cases: &[(Vec<String>, bool)],
 ) -> (Vec<String>, BTreeMap<String, BTreeMap<String, Flag>>) {
+    let free_first = cases.iter().any(|(args, ok)| {
+        *ok && args
+            .first()
+            .is_some_and(|a| !app::is_word(a) && !a.starts_with('-'))
+    });
     let commands: BTreeSet<String> = cases
         .iter()
-        .filter(|(args, ok)| *ok && args.first().is_some_and(|a| app::is_word(a)))
+        .filter(|(args, ok)| !free_first && *ok && args.first().is_some_and(|a| app::is_word(a)))
         .map(|(args, _)| args[0].clone())
         .collect();
     let mut flags: BTreeMap<String, BTreeMap<String, Flag>> = BTreeMap::new();
@@ -1456,6 +1463,21 @@ mod tests {
         let (none, root) = infer_cli(&[case(&["-n", "5", "file.txt"], true)]);
         assert!(none.is_empty());
         assert!(root[""].contains_key("short-n"));
+    }
+
+    #[test]
+    fn a_free_text_first_argument_is_not_a_command() {
+        // `jp.py <expression>`: some expressions look like words, others do not.
+        let (commands, flags) = infer_cli(&[
+            case(&["foo"], true),
+            case(&["bar"], true),
+            case(&["foo.bar[0]"], true),
+            case(&["--ast", "foo"], true),
+            case(&["-f", "data.json", "a"], true),
+        ]);
+        assert!(commands.is_empty(), "{commands:?}");
+        assert!(flags[""].contains_key("ast"));
+        assert!(flags[""].contains_key("short-f"));
     }
 
     fn wire_repo(tag: &str, commands: &[&str], crates: &[&str]) -> PathBuf {
