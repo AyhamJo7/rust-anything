@@ -2932,30 +2932,23 @@ pub(crate) fn spans_lines(pattern: &str) -> bool {
 }
 
 /// The cases trycmd cannot check because a saved normalizer that spans lines may have rewritten
-/// what they print: with such a normalizer, every case whose standard output or error holds a
-/// `[..]`.
+/// what they print: with such a normalizer, every case whose standard output or error, in its
+/// `.stdout`/`.stderr` file or inline in its `.toml`, holds a `[..]`.
 pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec<String> {
     if !config.normalizers.values().any(|p| spans_lines(p)) {
         return Vec::new();
     }
-    let mut cases = BTreeSet::new();
-    for entry in std::fs::read_dir(cases_dir(repo))
+    let wild = |bytes: &Option<Vec<u8>>| {
+        bytes
+            .as_deref()
+            .is_some_and(|b| String::from_utf8_lossy(b).contains("[..]"))
+    };
+    load_specs(&cases_dir(repo))
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let file = entry.file_name().to_string_lossy().into_owned();
-        let Some(case) = file
-            .strip_suffix(".stdout")
-            .or_else(|| file.strip_suffix(".stderr"))
-        else {
-            continue;
-        };
-        if std::fs::read_to_string(entry.path()).is_ok_and(|text| text.contains("[..]")) {
-            cases.insert(case.to_string());
-        }
-    }
-    cases.into_iter().collect()
+        .filter(|spec| wild(&spec.stdout) || wild(&spec.stderr))
+        .map(|spec| spec.name)
+        .collect()
 }
 
 fn load_spec(dir: &Path, path: &Path) -> Result<Spec> {
@@ -4677,10 +4670,18 @@ mod tests {
         let dir = cases_dir(&repo);
         std::fs::create_dir_all(&dir).unwrap();
         for (file, text) in [
+            ("crash.toml", "bin.name = \"tool\"\n"),
             ("crash.stderr", "[..]ValueError: bad\n"),
+            ("noise.toml", "bin.name = \"tool\"\n"),
             ("noise.stdout", "took [..] ms\n"),
+            ("plain.toml", "bin.name = \"tool\"\n"),
             ("plain.stdout", "42\n"),
             ("plain.stderr", ""),
+            // Expected output inline in the case file, as a hand-written case may have it.
+            (
+                "inline.toml",
+                "bin.name = \"tool\"\nstdout = \"[..]ValueError: bad\\n\"\n",
+            ),
         ] {
             std::fs::write(dir.join(file), text).unwrap();
         }
@@ -4706,7 +4707,7 @@ mod tests {
         );
         let found = cases_normalized_across_lines(&repo, &config);
         std::fs::remove_dir_all(&repo).unwrap();
-        assert_eq!(found, ["crash", "noise"]);
+        assert_eq!(found, ["crash", "inline", "noise"]);
     }
 
     #[test]

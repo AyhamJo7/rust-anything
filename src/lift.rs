@@ -1781,8 +1781,14 @@ mod tests {
         let repo = crate::app::temp_dir("lift-across").unwrap();
         let cases = crate::app::cases_dir(&repo);
         std::fs::create_dir_all(&cases).unwrap();
-        std::fs::write(cases.join("crash.stderr"), "[..]ValueError: bad\n").unwrap();
-        std::fs::write(cases.join("plain.stdout"), "42\n").unwrap();
+        for (file, text) in [
+            ("crash.toml", "bin.name = \"tool\"\n"),
+            ("crash.stderr", "[..]ValueError: bad\n"),
+            ("plain.toml", "bin.name = \"tool\"\n"),
+            ("plain.stdout", "42\n"),
+        ] {
+            std::fs::write(cases.join(file), text).unwrap();
+        }
         let config: crate::app::Config = serde_json::from_value(serde_json::json!({
             "schema": crate::app::SCHEMA,
             "name": "tool",
