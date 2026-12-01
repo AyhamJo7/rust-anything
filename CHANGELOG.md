@@ -4,9 +4,9 @@
 
 - `app front-door` no longer takes a CLI's free-text first argument for subcommands: when a
   successful case starts with an argument that is neither a word nor a flag (`foo.bar[0]`), the
-  app has one root command and its flags come from every case. jmespath.py's `jp.py` got 44
-  "commands" (expressions such as `foo`) and lost `--ast` and `-f`, and those cases could never
-  stop falling back (#1130).
+  app has one root command and its flags come from every successful case. jmespath.py's `jp.py`
+  got 44 "commands" (expressions such as `foo`) and lost `--ast` and `-f`, and those cases could
+  never stop falling back (#1130).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
