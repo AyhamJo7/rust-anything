@@ -2932,8 +2932,8 @@ pub(crate) fn spans_lines(pattern: &str) -> bool {
 }
 
 /// The cases trycmd cannot check because a saved normalizer that spans lines may have rewritten
-/// what they print: with such a normalizer, every case whose standard output or error, in its
-/// `.stdout`/`.stderr` file or inline in its `.toml`, holds a `[..]`.
+/// what they print or write: with such a normalizer, every case whose standard output or error
+/// (in its `.stdout`/`.stderr` file or inline in its `.toml`) or a file it wrote holds a `[..]`.
 pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec<String> {
     if !config.normalizers.values().any(|p| spans_lines(p)) {
         return Vec::new();
@@ -2946,7 +2946,15 @@ pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec
     load_specs(&cases_dir(repo))
         .unwrap_or_default()
         .into_iter()
-        .filter(|spec| wild(&spec.stdout) || wild(&spec.stderr))
+        .filter(|spec| {
+            wild(&spec.stdout)
+                || wild(&spec.stderr)
+                || spec.out_dir.as_deref().is_some_and(|dir| {
+                    read_files(dir)
+                        .values()
+                        .any(|bytes| String::from_utf8_lossy(bytes).contains("[..]"))
+                })
+        })
         .map(|spec| spec.name)
         .collect()
 }
@@ -4682,8 +4690,13 @@ mod tests {
                 "inline.toml",
                 "bin.name = \"tool\"\nstdout = \"[..]ValueError: bad\\n\"\n",
             ),
+            // A written file the normalizer folded is compared by trycmd as well.
+            ("report.toml", "bin.name = \"tool\"\n"),
+            ("report.out/log.txt", "[..]done\n"),
         ] {
-            std::fs::write(dir.join(file), text).unwrap();
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
         }
         let mut config = Config {
             schema: SCHEMA.to_string(),
@@ -4707,7 +4720,7 @@ mod tests {
         );
         let found = cases_normalized_across_lines(&repo, &config);
         std::fs::remove_dir_all(&repo).unwrap();
-        assert_eq!(found, ["crash", "inline", "noise"]);
+        assert_eq!(found, ["crash", "inline", "noise", "report"]);
     }
 
     #[test]
