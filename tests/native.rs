@@ -1544,7 +1544,11 @@ fn python_errors_raise_the_originals_own_classes() {
                  def __str__(self):\n        return f\"{self.field}: {self.reason}\"\n\n\n\
                  class EmptyError(Exception):\n    def __init__(self):\n        super().__init__(\"nothing given\")\n\n\n\
                  class DroppedError(Exception):\n    def __new__(cls, *args):\n        return super().__new__(cls)\n\n    \
-                 def __init__(self):\n        super().__init__(\"dropped\")\n",
+                 def __init__(self):\n        super().__init__(\"dropped\")\n\n\n\
+                 class FrozenError(Exception):\n    def __init__(self):\n        super().__init__(\"fixed\")\n\n    \
+                 def __setattr__(self, name, value):\n        raise AttributeError(\"read-only\")\n\n\n\
+                 SAVED = ValueError(\"keep\")\n\n\n\
+                 class RedirectError(Exception):\n    def __new__(cls, *args):\n        return SAVED\n",
             ),
             (
                 "guard/__init__.py",
@@ -1607,6 +1611,8 @@ fn python_errors_raise_the_originals_own_classes() {
              \"combining\" => Err(\"guard.errors.q\u{301}Error: marked\".into()),\n        \
              \"needs-more\" => Err(\"json.decoder.JSONDecodeError: takes a document and a position\".into()),\n        \
              \"args-dropped\" => Err(\"guard.errors.DroppedError: dropped\".into()),\n        \
+             \"frozen\" => Err(\"guard.errors.FrozenError: fixed\".into()),\n        \
+             \"redirect\" => Err(\"guard.errors.RedirectError: moved\".into()),\n        \
              _ => Ok(text),\n    }",
             1,
         )
@@ -1649,12 +1655,14 @@ except FieldError as e:
 for f, arg in [(check, ""), (need, ""), (need, "not-a-class"), (need, "not-an-error"),
                (need, "no-module"), (need, "sentence"), (need, "needs-more"),
                (need, "combining"), (name_of, ""), (name_of, "long name"),
-               (need, "args-dropped")]:
+               (need, "args-dropped"), (need, "frozen"), (need, "redirect")]:
     try:
         f(arg)
     except Exception as e:
         name = type(e).__name__.encode("ascii", "backslashreplace").decode()
         out.append(f"{type(e).__module__}.{name}: {e}")
+from guard.errors import SAVED
+out.append(f"saved: {SAVED}")
 print("\n".join(out))
 "#;
     let output = Command::new(python)
@@ -1679,7 +1687,10 @@ print("\n".join(out))
          guard.errors.q\\u0301Error: marked\n\
          guard.errors.EmptyError: nothing given\n\
          guard.errors.FieldError: name: too long\n\
-         guard.errors.DroppedError: dropped",
+         guard.errors.DroppedError: dropped\n\
+         guard.errors.FrozenError: fixed\n\
+         builtins.ValueError: guard.errors.RedirectError: moved\n\
+         saved: keep",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

@@ -254,9 +254,20 @@ fn error(message: String) -> PyErr {
                 .ok()?
         };
         let value = target.call_method1("__new__", (&target, text)).ok()?;
-        // A `__new__` of the class's own may drop its arguments: the message goes in `args` either way.
-        value.setattr("args", (text,)).ok()?;
-        value.is_instance(class).ok()?.then_some(value)
+        // A `__new__` of the class's own may hand back another object: leave that one alone.
+        if !value.is_instance(class).ok()? {
+            return None;
+        }
+        // It may also drop its arguments: the message goes in `args` either way, through
+        // `BaseException.args` itself, since the class may override `__setattr__`.
+        builtins
+            .getattr("BaseException")
+            .ok()?
+            .getattr("args")
+            .ok()?
+            .call_method1("__set__", (&value, (text,)))
+            .ok()?;
+        Some(value)
     }
     /// `Err("Kind: text")` for a `Kind` the match below does not know: a built-in exception's name or
     /// `package.module.Class`, called with the text, or made without its `__init__` when that takes
