@@ -1524,6 +1524,64 @@ print(ShoutBatch(items).run() == [shout(t) for t in items])
 }
 
 #[test]
+fn a_bridged_pyo3_crate_passes_clippy() {
+    // `gate` runs `cargo clippy --all-targets -- -D warnings` on the crate, generated code included.
+    if common::python().is_none() || !common::have("cargo") {
+        return;
+    }
+    let root = project(
+        "pyo3-clippy",
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"lint\"\nversion = \"0.1.0\"\n",
+            ),
+            (
+                "lint/__init__.py",
+                "def same(data: dict) -> dict:\n    return data\n",
+            ),
+        ],
+    );
+    let dir = root.join("port");
+    bridge::bridge(&bridge::Options {
+        root: &root,
+        unit: "lint/",
+        kind: Some(Kind::Pyo3),
+        out: Some(dir.clone()),
+        name: Some("lint-pyo3-rs".to_string()),
+        force: false,
+        keep: Vec::new(),
+        lang: None,
+        batch: Vec::new(),
+        as_json: Vec::new(),
+        allocator: Default::default(),
+    })
+    .unwrap();
+    let port = std::fs::read_to_string(dir.join("src/port.rs"))
+        .unwrap()
+        .replacen(
+            "unimplemented!(\"port `same` from lint/__init__.py\")",
+            "Ok(data)",
+            1,
+        );
+    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    assert!(
+        dir.join("src/pyconv.rs").exists(),
+        "a JSON-valued unit uses pyconv"
+    );
+    let output = Command::new("cargo")
+        .args(["clippy", "--all-targets", "--", "-D", "warnings"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn python_errors_raise_the_originals_own_classes() {
     let Some(python) = common::python() else {
         return;
