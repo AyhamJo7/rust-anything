@@ -2521,7 +2521,13 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     // is not run again; the outcome names it and the case it repeats.
     let mut duplicate_inputs = Vec::new();
     for (given, case) in inputs {
-        let label = given.clone().unwrap_or_else(|| case.args.join(" "));
+        let label = given
+            .clone()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| match case.args.join(" ") {
+                joined if joined.is_empty() => "(no arguments)".to_string(),
+                joined => joined,
+            });
         match push("input", counts[1] + 1, given, case.clone()) {
             Ok(()) => {
                 counts[1] += 1;
