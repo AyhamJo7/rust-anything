@@ -41,6 +41,10 @@ pub struct FuzzOptions<'a> {
     pub node_args: &'a [String],
     /// Run the original in the sandbox `record --sandbox` uses, in every round.
     pub sandbox: bool,
+    /// A command that prints each round's inputs in the `record --inputs` format, in place of the
+    /// built-in generator. It runs with `RUST_ANYTHING_SEED` (the round's seed) and
+    /// `RUST_ANYTHING_CASES` set.
+    pub generator: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -540,12 +544,19 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
                 if crate::mcp::cancelled() {
                     bail!("fuzz was stopped: the call was cancelled");
                 }
-                let salt = splitmix(seed.wrapping_add(outcome.rounds)) | 0x100;
+                let round_seed = seed.wrapping_add(outcome.rounds);
                 outcome.rounds += 1;
-                let generated =
-                    harness::generate_cases_salted(&record_opts, &manifest, salt, &recorded)?;
+                let generated = match opts.generator {
+                    Some(command) => {
+                        from_generator(command, &record_opts, &manifest, round_seed, opts.cases)?
+                    }
+                    None => {
+                        let salt = splitmix(round_seed) | 0x100;
+                        harness::generate_cases_salted(&record_opts, &manifest, salt, &recorded)?
+                            .cases
+                    }
+                };
                 let fresh: Vec<Value> = generated
-                    .cases
                     .into_iter()
                     .filter(|c| seen.insert(case_id(c)))
                     .collect();
@@ -631,6 +642,45 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
     }
     append_kept(&recording, original, &keep, harness::unicode_env())?;
     Ok(outcome)
+}
+
+/// Runs `fuzz --generator`'s command for one round and reads its output as `record --inputs`
+/// reads a file. Its output goes to a file, not a pipe: a pipe keeps only the last MiB.
+fn from_generator(
+    command: &str,
+    record_opts: &RecordOptions,
+    manifest: &Manifest,
+    seed: u64,
+    cases: usize,
+) -> Result<Vec<Value>> {
+    let words = crate::app::shell_split(command)?;
+    let Some((program, args)) = words.split_first() else {
+        bail!("`--generator` is empty: give the command that prints the inputs");
+    };
+    let work = record_opts.crate_dir.join(WORK_DIR);
+    let (out_path, err_path) = (work.join("generator-out"), work.join("generator-err"));
+    let _leftovers = Leftovers(vec![out_path.clone(), err_path.clone()]);
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .env("RUST_ANYTHING_SEED", seed.to_string())
+        .env("RUST_ANYTHING_CASES", cases.to_string())
+        .stdout(std::fs::File::create(&out_path)?)
+        .stderr(std::fs::File::create(&err_path)?);
+    let status = crate::process::status(&mut cmd, crate::process::QUICK)
+        .with_context(|| format!("running the generator `{command}`"))?;
+    if !status.success() {
+        let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
+        let said = match stderr.trim() {
+            "" => String::new(),
+            text => format!(": {text}"),
+        };
+        bail!("the generator `{command}` failed ({status}) with seed {seed}{said}");
+    }
+    let text = std::fs::read_to_string(&out_path)
+        .with_context(|| format!("the generator `{command}` printed text that is not UTF-8"))?;
+    harness::parse_inputs(record_opts, manifest, &text, |n| {
+        format!("line {n} of the generator `{command}` (seed {seed})")
+    })
 }
 
 /// Why `gate` does not run the held-out check for this unit, `None` when it does. `fuzz` drives

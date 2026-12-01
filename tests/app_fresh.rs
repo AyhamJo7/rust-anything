@@ -3,6 +3,8 @@
 //! the snapshot before it runs. A front door built in a `rust/` that is a symlink still runs the
 //! original from the repository.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Command;
@@ -252,4 +254,84 @@ fn a_case_that_reads_the_folder_keeps_the_snapshot_when_the_list_is_cleared() {
         kept,
         "the snapshot is gone although by-hand.toml reads it through `fs.base = \".\"`"
     );
+}
+
+#[test]
+fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
+    if !common::have("node") {
+        return;
+    }
+    let repo = std::env::temp_dir().join(format!(
+        "rust-anything-app-fresh-concurrent-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(repo.join("fixtures/project")).unwrap();
+    std::fs::write(repo.join("fixtures/project/config.txt"), "name = demo\n").unwrap();
+    std::fs::write(
+        repo.join("tool.mjs"),
+        "import fs from 'node:fs';\n\
+         const text = fs.readFileSync('config.txt', 'utf8');\n\
+         setTimeout(() => {\n\
+           fs.writeFileSync('out.txt', text);\n\
+           process.stdout.write(text);\n\
+         }, 80);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("inputs.jsonl"),
+        "{\"name\": \"build\", \"args\": []}\n",
+    )
+    .unwrap();
+
+    let run_once = |r: PathBuf| {
+        let inputs = r.join("inputs.jsonl");
+        app::record(&RecordOptions {
+            repo: &r,
+            run: &["node".to_string(), "tool.mjs".to_string()],
+            inputs: Some(&inputs),
+            normalize: &[],
+            name: Some("tool"),
+            traps: false,
+            timeout_secs: None,
+            http: None,
+            server_args: None,
+            fresh: Some(&["fixtures/project/".to_string()]),
+            pace_ms: None,
+            port: None,
+            float_tolerance: None,
+            float_files: &[],
+            effects: None,
+            ready_secs: None,
+            ready_request: None,
+            sandbox: false,
+        })
+    };
+
+    let r1 = repo.clone();
+    let r2 = repo.clone();
+    let t1 = std::thread::spawn(move || run_once(r1));
+    let t2 = std::thread::spawn(move || run_once(r2));
+    let out1 = t1.join().unwrap().unwrap();
+    let out2 = t2.join().unwrap().unwrap();
+    assert_eq!(out1.cases, 1, "{out1:?}");
+    assert_eq!(out2.cases, 1, "{out2:?}");
+
+    let cases = app::cases_dir(&repo);
+    assert_eq!(
+        std::fs::read_to_string(cases.join("files/config.txt")).unwrap(),
+        "name = demo\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(cases.join("build.stdout")).unwrap(),
+        "name = demo\n"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&cases)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".pending") || n.contains(".old"))
+        .collect();
+    let _ = std::fs::remove_dir_all(&repo);
+    assert!(leftovers.is_empty(), "leftover staging dirs: {leftovers:?}");
 }

@@ -40,13 +40,99 @@ pub struct Capture {
     pub tests_passed: bool,
 }
 
+static NEXT_RUN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_run_id() -> String {
+    let seq = NEXT_RUN_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}-{seq}", std::process::id())
+}
+
+struct RemoveFileOnDrop(Option<PathBuf>);
+
+impl RemoveFileOnDrop {
+    fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for RemoveFileOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+struct RemoveDirOnDrop(PathBuf);
+
+impl Drop for RemoveDirOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Removes temporary per-run input files created under `<crate>/target/from-tests` when dropped.
+pub struct RunInputsGuard {
+    scope: PathBuf,
+    paths: Vec<PathBuf>,
+}
+
+impl RunInputsGuard {
+    pub fn new(crate_dir: &Path) -> Self {
+        Self {
+            scope: crate_dir.join("target").join("from-tests"),
+            paths: Vec::new(),
+        }
+    }
+
+    pub fn track(&mut self, path: &Path) {
+        if path.starts_with(&self.scope) && !self.paths.iter().any(|p| p == path) {
+            self.paths.push(path.to_path_buf());
+        }
+    }
+}
+
+impl Drop for RunInputsGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Atomically publishes `from` (when it still exists) to `<crate>/test-inputs.jsonl` so callers
+/// holding the recording lock leave the crate's visible `test-inputs.jsonl` matching their run.
+pub fn publish_test_inputs(crate_dir: &Path, from: &Path) -> Result<()> {
+    let text =
+        std::fs::read_to_string(from).with_context(|| format!("reading {}", from.display()))?;
+    write_test_inputs_atomic(crate_dir, &text, &next_run_id())
+}
+
+fn write_test_inputs_atomic(crate_dir: &Path, contents: &str, run_id: &str) -> Result<()> {
+    let dest = crate_dir.join(TEST_INPUTS);
+    let tmp = crate_dir.join(format!(".{TEST_INPUTS}.{run_id}.tmp"));
+    let _tmp_guard = RemoveFileOnDrop::new(tmp.clone());
+    std::fs::write(&tmp, contents).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, &dest)
+        .with_context(|| format!("replacing {} with {}", dest.display(), tmp.display()))?;
+    Ok(())
+}
+
 pub fn capture(crate_dir: &Path, command: &[String]) -> Result<Capture> {
     let m = Manifest::load(crate_dir)?;
     let Some((program, args)) = command.split_first() else {
         bail!("--from-tests needs the test command after `--`, e.g. `-- npx jest`");
     };
-    let raw = std::path::absolute(crate_dir.join("test-calls.raw.jsonl"))?;
+    let run_id = next_run_id();
+    let run_dir = crate_dir.join("target").join("from-tests");
+    std::fs::create_dir_all(&run_dir).with_context(|| format!("creating {}", run_dir.display()))?;
+    let raw = std::path::absolute(run_dir.join(format!("test-calls.{run_id}.raw.jsonl")))?;
     let _ = std::fs::remove_file(&raw);
+    let _raw_guard = RemoveFileOnDrop::new(raw.clone());
     let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(&m.root)
@@ -54,6 +140,7 @@ pub fn capture(crate_dir: &Path, command: &[String]) -> Result<Capture> {
         .env("RUST_ANYTHING_CAPTURE", &raw)
         .env("CI", "1");
     let mut skipped = Vec::new();
+    let mut _hook_guard = None;
     let status = match m.language {
         Lang::Ts => {
             let guard = instrument_js(&m, &mut skipped)?;
@@ -62,8 +149,9 @@ pub fn capture(crate_dir: &Path, command: &[String]) -> Result<Capture> {
             status
         }
         Lang::Python => {
-            let hook = crate_dir.join("target").join("from-tests");
+            let hook = run_dir.join(format!("hook-{run_id}"));
             std::fs::create_dir_all(&hook)?;
+            _hook_guard = Some(RemoveDirOnDrop(hook.clone()));
             std::fs::write(hook.join("sitecustomize.py"), python_hook())?;
             let mut want: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for f in &m.exports {
@@ -92,7 +180,6 @@ pub fn capture(crate_dir: &Path, command: &[String]) -> Result<Capture> {
     .with_context(|| format!("running `{}`", command.join(" ")))?;
 
     let text = std::fs::read_to_string(&raw).unwrap_or_default();
-    let _ = std::fs::remove_file(&raw);
     let exported: HashSet<&str> = m.exports.iter().map(|f| f.name.as_str()).collect();
     let mut seen = HashSet::new();
     let mut per_function: BTreeMap<String, usize> = BTreeMap::new();
@@ -115,8 +202,10 @@ pub fn capture(crate_dir: &Path, command: &[String]) -> Result<Capture> {
         out.push_str(line);
         out.push('\n');
     }
-    let inputs = crate_dir.join(TEST_INPUTS);
-    std::fs::write(&inputs, out).with_context(|| format!("writing {}", inputs.display()))?;
+    let inputs = run_dir.join(format!("test-inputs.{run_id}.jsonl"));
+    let mut inputs_guard = RemoveFileOnDrop::new(inputs.clone());
+    std::fs::write(&inputs, &out).with_context(|| format!("writing {}", inputs.display()))?;
+    inputs_guard.disarm();
     Ok(Capture {
         inputs,
         per_function,
@@ -136,9 +225,12 @@ pub fn with_own_inputs(crate_dir: &Path, own: Option<&Path>, captured: &Path) ->
         text.push('\n');
     }
     text += &std::fs::read_to_string(captured)?;
-    let combined = crate_dir.join("target").join("record-inputs.jsonl");
-    std::fs::create_dir_all(crate_dir.join("target"))?;
+    let run_dir = crate_dir.join("target").join("from-tests");
+    std::fs::create_dir_all(&run_dir)?;
+    let combined = run_dir.join(format!("record-inputs.{}.jsonl", next_run_id()));
+    let mut combined_guard = RemoveFileOnDrop::new(combined.clone());
     std::fs::write(&combined, text)?;
+    combined_guard.disarm();
     Ok(combined)
 }
 

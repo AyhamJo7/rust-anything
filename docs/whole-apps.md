@@ -99,7 +99,9 @@ rust-anything app replay . --build "target/release/mytool"
   (`{"name", "args", "stdin", "env", "files", "remove"}`; `remove` deletes paths from the
   `--fresh` copy before the case runs), and semantic traps derived from those cases
   (non-ASCII and emoji strings, negative division and modulo, overflow, large and tiny floats,
-  map order, missing files). Each case runs twice; what differs between the two runs becomes a
+  map order, missing files). An input line that repeats an earlier case (the same arguments,
+  stdin, environment and files) is not recorded again: the summary counts it and names the case
+  it repeats. Each case runs twice; what differs between the two runs becomes a
   `[..]` wildcard (a line of another length, a `...` line), and `app record` fails when the original
   prints `[..]` or a `...` line itself in a field where its two runs also differ. `--normalize timestamps|uuids|key-order` or `--normalize name=regex` adds
   normalizers, saved with the cases. A normalizer applies to the names of written files

@@ -162,6 +162,47 @@ fn runtime_apis_a_port_must_reproduce_are_risks() {
     }
 }
 
+/// #1050: generated strings almost never get past `JSON.parse(atob(raw))`, so `analyze` names
+/// the parameter, the call and where it is.
+#[test]
+fn a_parameter_decoded_inside_is_listed_per_function() {
+    let root = std::env::temp_dir().join(format!("ra-decoded-param-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(
+        root.join("src/payload.ts"),
+        "export function payloadDate(raw: string): string | null {\n  \
+         try {\n    \
+         const at = JSON.parse(Buffer.from(raw, \"base64url\").toString(\"utf8\")).at;\n    \
+         const ms = Date.parse(at);\n    \
+         return Number.isFinite(ms) ? new Date(ms).toISOString() : null;\n  \
+         } catch { return null; }\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/build.ts"),
+        "export function build(at: string): string {\n  return JSON.stringify({ at })\n}\n",
+    )
+    .unwrap();
+    let report = analyze(&root).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let decoded = |id: &str| -> Vec<String> {
+        unit(&report, id)
+            .notes
+            .iter()
+            .filter(|n| n.contains("is decoded inside"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        decoded("src/payload.ts"),
+        ["payloadDate: `raw` is decoded inside \
+          (JSON.parse(Buffer.from(raw, \"base64url\").toString(\"utf8\")), src/payload.ts:3): \
+          most generated values fail the decode, so record real payloads with `--inputs`."]
+    );
+    assert!(decoded("src/build.ts").is_empty());
+}
+
 #[test]
 fn a_unit_that_stays_in_the_original_still_counts_its_exports() {
     let report = mini();
