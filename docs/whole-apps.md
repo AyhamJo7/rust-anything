@@ -125,7 +125,10 @@ rust-anything app replay . --build "target/release/mytool"
 - `app record` fails, keeping what was recorded before, when a case timed out or got no answer, or
   when no case was recorded (`RUST_ANYTHING_ALLOW_DROPPED=1` accepts the smaller recording), and
   when the value of an environment variable named like a secret (`TOKEN`, `PASSWORD`, `API_KEY`...)
-  is in anything it would write: record with `env -u NAME`.
+  is in anything it would write: record with `env -u NAME`. It warns when every case (two or
+  more) failed with the same exit code and the same error output, which is what a command that
+  never reaches the app records (a module it cannot import, a wrong path), and quotes the
+  error's last line.
 - A CLI that reads or writes files in the repository gets the same treatment as a server's state:
   `--fresh data` (a file or folder, repeatable) is snapshotted into `files/` and copied into a new
   working directory before every case, so a case that writes `data/x.json` starts from the snapshot,

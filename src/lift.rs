@@ -381,10 +381,18 @@ fn lifted_units_rs(state: &State) -> String {
 }
 
 /// The cases `rust/app/tests/app_cases.rs` skips and `app replay` still checks: trycmd compares
-/// line order exactly and written files by their exact paths.
-fn trycmd_skips<'a>(unordered: &[&'a String], renamed: &'a [String]) -> Vec<&'a String> {
+/// line order exactly, written files by their exact paths, and a `[..]` only inside one line.
+fn trycmd_skips<'a>(
+    unordered: &[&'a String],
+    renamed: &'a [String],
+    across: &'a [String],
+) -> Vec<&'a String> {
     let mut skipped: Vec<&String> = unordered.to_vec();
-    skipped.extend(renamed.iter().filter(|case| !unordered.contains(case)));
+    for case in renamed.iter().chain(across) {
+        if !skipped.contains(&case) {
+            skipped.push(case);
+        }
+    }
     skipped
 }
 
@@ -406,7 +414,8 @@ pub fn refresh_cases_test(repo: &Path) -> Result<Option<usize>> {
         .context("rust/app/Cargo.toml has no package name")?;
     let unordered: Vec<&String> = config.unordered.keys().collect();
     let renamed = app::cases_with_normalized_file_names(repo, &config)?;
-    let skipped = trycmd_skips(&unordered, &renamed);
+    let across = app::cases_normalized_across_lines(repo, &config);
+    let skipped = trycmd_skips(&unordered, &renamed, &across);
     let reset = config.effects.as_ref().and_then(|e| e.db_reset.as_deref());
     std::fs::write(&test, cases_test_rs(&config.name, binary, &skipped, reset))?;
     front_door::rustfmt(&test);
@@ -1367,12 +1376,17 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
         Some(config) => app::cases_with_normalized_file_names(&repo, config)?,
         None => Vec::new(),
     };
+    // Nor output a normalizer rewrote across lines: its `[..]` stands for several lines.
+    let across = config
+        .as_ref()
+        .map(|config| app::cases_normalized_across_lines(&repo, config))
+        .unwrap_or_default();
     // trycmd cannot run the command the recording resets state with before each case.
     let reset: Option<String> = config
         .as_ref()
         .and_then(|c| c.effects.as_ref())
         .and_then(|effects| effects.db_reset.clone());
-    let skipped = trycmd_skips(&unordered, &renamed);
+    let skipped = trycmd_skips(&unordered, &renamed, &across);
     let app_dir = repo.join(APP_DIR);
     let rust_dir = repo
         .join("rust")
@@ -1603,8 +1617,16 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
         },
         if !gaps.is_empty() && state.kind == AppKind::Cli && !library {
             format!(
-                "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which does not check {}: run `rust-anything app replay <repo> --build <the binary>` in CI for those",
-                gaps.join(", ")
+                "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which does not check {}{}: run `rust-anything app replay <repo> --build <the binary>` in CI for those",
+                gaps.join(", "),
+                if across.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        ", and skips the {} cases a normalizer that spans lines rewrote",
+                        across.len()
+                    )
+                }
             )
         } else {
             String::from(if library {
@@ -1823,6 +1845,39 @@ mod tests {
         assert!(reset.contains("#[ignore ="), "{reset}");
         assert!(reset.contains("rust-anything app replay"), "{reset}");
         assert!(!reset.contains("trycmd::TestCases"), "{reset}");
+    }
+
+    #[test]
+    fn cases_a_normalizer_rewrote_across_lines_stay_out_of_trycmd() {
+        let repo = crate::app::temp_dir("lift-across").unwrap();
+        let cases = crate::app::cases_dir(&repo);
+        std::fs::create_dir_all(&cases).unwrap();
+        for (file, text) in [
+            ("crash.toml", "bin.name = \"tool\"\n"),
+            ("crash.stderr", "[..]ValueError: bad\n"),
+            ("plain.toml", "bin.name = \"tool\"\n"),
+            ("plain.stdout", "42\n"),
+        ] {
+            std::fs::write(cases.join(file), text).unwrap();
+        }
+        let config: crate::app::Config = serde_json::from_value(serde_json::json!({
+            "schema": crate::app::SCHEMA,
+            "name": "tool",
+            "run": ["python3", "tool.py"],
+            "normalizers": {"traceback": "Traceback \\(most recent call last\\):\n(?:  [^\n]*\n)*"},
+        }))
+        .unwrap();
+        let across = crate::app::cases_normalized_across_lines(&repo, &config);
+        std::fs::remove_dir_all(&repo).unwrap();
+        let slow = "slow".to_string();
+        let skipped = super::trycmd_skips(&[&slow], &[], &across);
+        let test = cases_test_rs("tool", "tool-app", &skipped, None);
+        assert!(
+            test.contains(".skip(\"../app-cases/crash.toml\")"),
+            "{test}"
+        );
+        assert!(test.contains(".skip(\"../app-cases/slow.toml\")"), "{test}");
+        assert!(!test.contains("plain.toml"), "{test}");
     }
 
     #[test]
