@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `analyze` no longer counts Python `%` string formatting (`"x=%s" % x`, implicitly joined
+  literals, bytes, in parentheses) as "Division and modulo": only a `%` whose left side may be a
+  number is. On jmespath.py the 31 false hits are gone and the readiness of `jmespath/` goes from
+  6 to 16 (#1124).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
