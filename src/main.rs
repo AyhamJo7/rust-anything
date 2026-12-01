@@ -2338,9 +2338,18 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             if let Some(skipped) = refreshed {
-                say!(
-                    "Updated rust/app/tests/app_cases.rs for the new cases: trycmd skips {skipped} that `app replay` still checks"
-                );
+                let reset = app::Config::load(&repo)?
+                    .and_then(|config| config.effects)
+                    .is_some_and(|effects| effects.db_reset.is_some());
+                if reset {
+                    say!(
+                        "Updated rust/app/tests/app_cases.rs for the new cases: the test stays ignored, since trycmd cannot run the --db-reset command before each case (`app replay` checks them)"
+                    );
+                } else {
+                    say!(
+                        "Updated rust/app/tests/app_cases.rs for the new cases: trycmd skips {skipped} that `app replay` still checks"
+                    );
+                }
             }
             say!(
                 "{}",

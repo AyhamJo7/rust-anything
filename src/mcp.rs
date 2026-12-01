@@ -1642,7 +1642,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             )?;
             let server_args = opt_string_list(args, "args")?;
             let fresh = opt_string_list(args, "fresh")?;
-            serde_json::to_value(app::record(&app::RecordOptions {
+            let outcome = app::record(&app::RecordOptions {
                 repo: &repo,
                 run: &strings("run")?,
                 inputs: inputs.as_deref(),
@@ -1661,7 +1661,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 ready_request: ready.as_deref(),
                 effects,
                 sandbox: opt_bool(args, "sandbox")?.unwrap_or(false),
-            })?)?
+            })?;
+            crate::lift::refresh_cases_test(&repo)?;
+            serde_json::to_value(outcome)?
         }
         "app_replay" => {
             let repo = path("repo")?;
