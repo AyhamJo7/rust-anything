@@ -202,7 +202,8 @@ rust-anything app lift .
 - On a copy first, it removes the fallback path and the kill switches, turns each unit crate into
   a plain library of `rust/app` (no `cdylib`, bindings or generated wrappers), and adds
   `rust/app/tests/app_cases.rs`, which runs `rust/app-cases` with trycmd on `cargo test`, so CI
-  needs nothing but cargo.
+  needs nothing but cargo. It skips the cases trycmd cannot check, which `app replay` still does;
+  recording again after the lift (`app record`) rewrites those skips for the new cases.
 - Then it runs the lift checklist: fmt, clippy `-D warnings` and tests on every unit and on
   `rust/app`, every target named in `rust/DECISIONS.md` built or checked where it is installed,
   files read at run time and asset folders not embedded, and replay on the pure binary. Only when

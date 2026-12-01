@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `app record` on a lifted app rewrites `rust/app/tests/app_cases.rs` with the skips the new
+  recording needs: the list `app lift` chose stayed as it was, so cases recorded after the lift
+  that trycmd cannot check failed `cargo test` while `app replay` passed them (#1145).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
