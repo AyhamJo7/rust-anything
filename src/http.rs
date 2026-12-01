@@ -2043,6 +2043,7 @@ pub(crate) fn record(
         noisy: Vec::new(),
         noise: Vec::new(),
         unstable: Vec::new(),
+        same_failure: None,
         timed_out: Vec::new(),
         recorded: Vec::new(),
         skipped_examples: skipped_lines,

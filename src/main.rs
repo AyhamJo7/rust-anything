@@ -2347,6 +2347,11 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                     (outcome.traps_dropped > 0).then_some(outcome.traps_dropped)
                 )
             );
+            if let Some(last) = &outcome.same_failure {
+                say!(
+                    "Warning: every case failed with the same exit code and the same error, which ends `{last}`: the original may never have run. Check the command (a missing module, a wrong path) before porting against this recording."
+                );
+            }
             for (kind, what) in [
                 (
                     app::NoiseKind::Lines,

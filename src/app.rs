@@ -1885,6 +1885,11 @@ pub struct RecordOutcome {
     pub noise: Vec<Noise>,
     /// Cases whose exit code or written files differed between the two runs.
     pub unstable: Vec<String>,
+    /// Every case (two or more) failed with the same exit code and the same standard error: the
+    /// original most likely never ran (a missing module, a wrong path in the command). The last
+    /// line of that error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_failure: Option<String>,
     /// Cases not written: the original timed out or did not answer.
     pub timed_out: Vec<String>,
     /// The cases this recording wrote.
@@ -2074,6 +2079,26 @@ pub(crate) fn settle_text(
         }
         _ => (a.to_vec(), (a != b).then_some(NoiseKind::Values), true),
     }
+}
+
+/// The last line of the standard error every recorded case printed, when there are two or more
+/// and all failed the same way: same non-zero exit code, same error output.
+fn same_failure<'a>(mut recorded: impl Iterator<Item = &'a Recorded>) -> Option<String> {
+    let first = recorded.next()?;
+    let mut count = 1;
+    for rec in recorded {
+        if rec.status != first.status || rec.stderr != first.stderr {
+            return None;
+        }
+        count += 1;
+    }
+    let failed = !matches!(first.status, Status::Code(0));
+    let last = String::from_utf8_lossy(&first.stderr)
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim().to_string())?;
+    (count >= 2 && failed).then_some(last)
 }
 
 fn settle(norm: &Normalizers, case: &Case, one: &Run, two: &Run) -> Recorded {
@@ -2562,6 +2587,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         noisy: Vec::new(),
         noise: Vec::new(),
         unstable: Vec::new(),
+        same_failure: None,
         timed_out: Vec::new(),
         recorded: Vec::new(),
         skipped_examples: Vec::new(),
@@ -2612,6 +2638,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         "the recording holds the value of an environment variable whose name says it is a secret, in {}: it would be committed with the cases. Record with `env -u NAME` for each variable named, or change the inputs. Nothing was written",
         leaked.join(", ")
     );
+    outcome.same_failure = same_failure(settled.iter().map(|(_, _, rec)| rec));
     let mut meta = CaseMeta::load(&dir).unwrap_or_default().unwrap_or_default();
     meta.original = original_runtime(&repo, &config.run);
     for (name, case, rec) in settled {

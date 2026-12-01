@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `app record` warns when every case (two or more) failed with the same exit code and the same
+  error output, quoting its last line (`same_failure` in `--json`): a command that never reached
+  the app, such as `python3 bin/jp.py` without its package on the path, recorded a
+  `ModuleNotFoundError` per case and read as a complete recording (#1142).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
