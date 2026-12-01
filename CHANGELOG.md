@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Source walks leave out the repository's `rust/` folder once rust-anything works in it (a
+  recording in `rust/app-cases/` or a front door in `rust/app/`), so `analyze` no longer counts
+  the port's own scripts as units, entry points or dependencies: mid-port, jmespath.py read as
+  16 files in 8 units with `rust/inputs/*.py` as entry points, and is 10 files in 3 units again.
+  A project's own `rust/` folder without that state is read as before (#1138).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by

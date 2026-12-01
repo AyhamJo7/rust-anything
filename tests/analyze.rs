@@ -1473,3 +1473,49 @@ fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
     assert_eq!(json["bridge"], "fiddle", "{json}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_port_folder_is_not_part_of_the_original() {
+    // Everything a port writes lives in `rust/`: its scripts are not the app's entry points or units.
+    let root = std::env::temp_dir().join(format!("ra-port-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["pkg", "rust/app-cases", "rust/tools"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(
+        root.join("pkg/__init__.py"),
+        "def double(x):\n    return x * 2\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("rust/app-cases/rust-anything.json"), "{}\n").unwrap();
+    std::fs::write(
+        root.join("rust/tools/compare.py"),
+        "import pkg_rs\n\n\nif __name__ == '__main__':\n    print(pkg_rs.double(2))\n",
+    )
+    .unwrap();
+    let report = analyze(&root).unwrap();
+    let app = rust_anything::whole_app::whole_app(&root, &report);
+    let units: Vec<&str> = report.units.iter().map(|u| u.id.as_str()).collect();
+    assert_eq!(units, ["pkg/"], "{units:?}");
+    assert!(
+        app.entry_points
+            .iter()
+            .all(|e| !e.path.starts_with("rust/")),
+        "{:?}",
+        app.entry_points
+    );
+    assert!(
+        app.dependencies.iter().all(|d| d.name != "pkg_rs"),
+        "{:?}",
+        app.dependencies
+    );
+    // A project's own `rust/` folder, without rust-anything's state in it, is still read.
+    std::fs::remove_file(root.join("rust/app-cases/rust-anything.json")).unwrap();
+    let report = analyze(&root).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(
+        report.units.iter().any(|u| u.id.starts_with("rust/")),
+        "{:?}",
+        report.units.iter().map(|u| &u.id).collect::<Vec<_>>()
+    );
+}
