@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Python ports can raise the original's own exception class when its constructor takes other
+  arguments than the message, or none (`ParseError(position, token, type)`, `EmptyError()`): the
+  bindings make it without running `__init__`, with the message as its `args`, and a class whose
+  own `__str__` reads what `__init__` sets is raised through a same-named subclass that prints the
+  message, so `except` on the class still catches it. Before, these became `ValueError` and failed
+  `diff`; a jmespath.py port went from 3103/3441 to 3441/3441 (#1128).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by

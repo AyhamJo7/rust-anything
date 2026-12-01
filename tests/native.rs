@@ -1538,13 +1538,19 @@ fn python_errors_raise_the_originals_own_classes() {
             (
                 "guard/errors.py",
                 "class GuardError(Exception):\n    \"\"\"The package's own error.\"\"\"\n\n\n\
-                 class q\u{301}Error(Exception):\n    \"\"\"A name Python allows: a combining mark after q.\"\"\"\n",
+                 class q\u{301}Error(Exception):\n    \"\"\"A name Python allows: a combining mark after q.\"\"\"\n\n\n\
+                 class FieldError(Exception):\n    def __init__(self, field, reason):\n        \
+                 super().__init__(field, reason)\n        self.field = field\n        self.reason = reason\n\n    \
+                 def __str__(self):\n        return f\"{self.field}: {self.reason}\"\n\n\n\
+                 class EmptyError(Exception):\n    def __init__(self):\n        super().__init__(\"nothing given\")\n",
             ),
             (
                 "guard/__init__.py",
-                "from guard.errors import GuardError\n\n\n\
+                "from guard.errors import EmptyError, FieldError, GuardError\n\n\n\
                  def check(text: str) -> str:\n    if not text:\n        raise GuardError(\"blank\")\n    return text\n\n\n\
-                 def need(text: str) -> str:\n    if not text:\n        raise FileNotFoundError(\"nothing to open\")\n    return text\n",
+                 def need(text: str) -> str:\n    if not text:\n        raise FileNotFoundError(\"nothing to open\")\n    return text\n\n\n\
+                 def name_of(text: str) -> str:\n    if not text:\n        raise EmptyError()\n    \
+                 if len(text) > 3:\n        raise FieldError(\"name\", \"too long\")\n    return text\n",
             ),
         ],
     );
@@ -1567,7 +1573,8 @@ fn python_errors_raise_the_originals_own_classes() {
     std::fs::write(
         &inputs,
         "{\"fn\": \"check\", \"args\": [\"\"]}\n{\"fn\": \"check\", \"args\": [\"ok\"]}\n\
-         {\"fn\": \"need\", \"args\": [\"\"]}\n",
+         {\"fn\": \"need\", \"args\": [\"\"]}\n{\"fn\": \"name_of\", \"args\": [\"\"]}\n\
+         {\"fn\": \"name_of\", \"args\": [\"long name\"]}\n{\"fn\": \"name_of\", \"args\": [\"ok\"]}\n",
     )
     .unwrap();
     harness::record(&RecordOptions {
@@ -1599,6 +1606,12 @@ fn python_errors_raise_the_originals_own_classes() {
              \"needs-more\" => Err(\"json.decoder.JSONDecodeError: takes a document and a position\".into()),\n        \
              _ => Ok(text),\n    }",
             1,
+        )
+        .replacen(
+            "unimplemented!(\"port `name_of` from guard/__init__.py\")",
+            "if text.is_empty() {\n        return Err(\"guard.errors.EmptyError: nothing given\".into());\n    }\n    \
+             if text.chars().count() > 3 {\n        return Err(\"guard.errors.FieldError: name: too long\".into());\n    }\n    Ok(text)",
+            1,
         );
     assert!(port.contains("guard.errors.GuardError"), "{port}");
     std::fs::write(dir.join("src/port.rs"), &port).unwrap();
@@ -1617,16 +1630,22 @@ fn python_errors_raise_the_originals_own_classes() {
         "{:#?}",
         outcome.mismatches
     );
-    // Names that are not an exception class keep today's ValueError with the whole message.
+    // A class whose constructor wants more than the message (or nothing) is raised as itself,
+    // printing the message, and `except` on it catches it. Names that are not an exception class
+    // keep today's ValueError with the whole message.
     let script = r#"
 import sys
 sys.path[:0] = [sys.argv[1] + "/python", sys.argv[2]]
-from guard_pyo3_rs import check, need
-from guard.errors import GuardError
+from guard_pyo3_rs import check, name_of, need
+from guard.errors import FieldError, GuardError
 out = []
+try:
+    name_of("long name")
+except FieldError as e:
+    out.append(f"caught {type(e).__name__}: {e}")
 for f, arg in [(check, ""), (need, ""), (need, "not-a-class"), (need, "not-an-error"),
                (need, "no-module"), (need, "sentence"), (need, "needs-more"),
-               (need, "combining")]:
+               (need, "combining"), (name_of, ""), (name_of, "long name")]:
     try:
         f(arg)
     except Exception as e:
@@ -1645,14 +1664,17 @@ print("\n".join(out))
         String::from_utf8_lossy(&output.stdout)
             .replace("\r\n", "\n")
             .trim(),
-        "guard.errors.GuardError: blank\n\
+        "caught FieldError: name: too long\n\
+         guard.errors.GuardError: blank\n\
          builtins.FileNotFoundError: nothing to open\n\
          builtins.ValueError: os.path: a module\n\
          builtins.ValueError: builtins.int: a class, not an exception\n\
          builtins.ValueError: no_such_module.Error: gone\n\
          builtins.ValueError: Could not open it: no such file\n\
-         builtins.ValueError: json.decoder.JSONDecodeError: takes a document and a position\n\
-         guard.errors.q\\u0301Error: marked",
+         json.decoder.JSONDecodeError: takes a document and a position\n\
+         guard.errors.q\\u0301Error: marked\n\
+         guard.errors.EmptyError: nothing given\n\
+         guard.errors.FieldError: name: too long",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
