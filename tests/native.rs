@@ -1542,7 +1542,9 @@ fn python_errors_raise_the_originals_own_classes() {
                  class FieldError(Exception):\n    def __init__(self, field, reason):\n        \
                  super().__init__(field, reason)\n        self.field = field\n        self.reason = reason\n\n    \
                  def __str__(self):\n        return f\"{self.field}: {self.reason}\"\n\n\n\
-                 class EmptyError(Exception):\n    def __init__(self):\n        super().__init__(\"nothing given\")\n",
+                 class EmptyError(Exception):\n    def __init__(self):\n        super().__init__(\"nothing given\")\n\n\n\
+                 class DroppedError(Exception):\n    def __new__(cls, *args):\n        return super().__new__(cls)\n\n    \
+                 def __init__(self):\n        super().__init__(\"dropped\")\n",
             ),
             (
                 "guard/__init__.py",
@@ -1604,6 +1606,7 @@ fn python_errors_raise_the_originals_own_classes() {
              \"sentence\" => Err(\"Could not open it: no such file\".into()),\n        \
              \"combining\" => Err(\"guard.errors.q\u{301}Error: marked\".into()),\n        \
              \"needs-more\" => Err(\"json.decoder.JSONDecodeError: takes a document and a position\".into()),\n        \
+             \"args-dropped\" => Err(\"guard.errors.DroppedError: dropped\".into()),\n        \
              _ => Ok(text),\n    }",
             1,
         )
@@ -1645,7 +1648,8 @@ except FieldError as e:
     out.append(f"caught {type(e).__name__}: {e}")
 for f, arg in [(check, ""), (need, ""), (need, "not-a-class"), (need, "not-an-error"),
                (need, "no-module"), (need, "sentence"), (need, "needs-more"),
-               (need, "combining"), (name_of, ""), (name_of, "long name")]:
+               (need, "combining"), (name_of, ""), (name_of, "long name"),
+               (need, "args-dropped")]:
     try:
         f(arg)
     except Exception as e:
@@ -1674,7 +1678,8 @@ print("\n".join(out))
          json.decoder.JSONDecodeError: takes a document and a position\n\
          guard.errors.q\\u0301Error: marked\n\
          guard.errors.EmptyError: nothing given\n\
-         guard.errors.FieldError: name: too long",
+         guard.errors.FieldError: name: too long\n\
+         guard.errors.DroppedError: dropped",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

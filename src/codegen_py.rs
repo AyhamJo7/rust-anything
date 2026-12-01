@@ -254,6 +254,8 @@ fn error(message: String) -> PyErr {
                 .ok()?
         };
         let value = target.call_method1("__new__", (&target, text)).ok()?;
+        // A `__new__` of the class's own may drop its arguments: the message goes in `args` either way.
+        value.setattr("args", (text,)).ok()?;
         value.is_instance(class).ok()?.then_some(value)
     }
     /// `Err("Kind: text")` for a `Kind` the match below does not know: a built-in exception's name or
