@@ -1789,7 +1789,11 @@ fn record_names_input_lines_that_repeat_an_earlier_case() {
     let repo = std::env::temp_dir().join(format!("ra-dup-inputs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
-    std::fs::write(repo.join("echo.py"), "import sys\nprint(' '.join(sys.argv[1:]))\n").unwrap();
+    std::fs::write(
+        repo.join("echo.py"),
+        "import sys\nprint(' '.join(sys.argv[1:]))\n",
+    )
+    .unwrap();
     let inputs = repo.join("inputs.jsonl");
     std::fs::write(
         &inputs,
