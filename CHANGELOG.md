@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The generated `pyconv.rs` passes clippy 1.98 (`as_chunks` instead of `chunks_exact(2)` for the
+  UTF-16 units of a string with lone surrogates), so `gate` no longer fails a Python port on
+  generated code; a test runs `clippy -D warnings` on a bridged PyO3 crate (#1132).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by

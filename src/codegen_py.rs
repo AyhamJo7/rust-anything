@@ -976,8 +976,10 @@ fn py_string_value(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
         .as_bytes();
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .collect();
     Ok(json!({"$utf16": units}))
 }
