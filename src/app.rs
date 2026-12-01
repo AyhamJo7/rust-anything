@@ -1870,6 +1870,10 @@ pub struct RecordOutcome {
     pub cases: usize,
     pub examples: usize,
     pub inputs: usize,
+    /// `--inputs` lines not recorded because an earlier case had the same arguments, stdin,
+    /// environment and files: each as `name (the case it repeats)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duplicate_inputs: Vec<String>,
     /// Runs with no arguments, recorded because no examples or inputs were found (the
     /// `no-args` case).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -2461,11 +2465,12 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         None => Vec::new(),
     };
     let mut planned: Vec<(String, Case)> = Vec::new();
-    let mut seen = BTreeSet::new();
+    // Each planned case's name by its key, so a repeated input can name the case it repeats.
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut taken = BTreeSet::new();
     let mut push = |prefix: &str, n: usize, given: Option<String>, case: Case| {
-        if !seen.insert(case.key()) {
-            return false;
+        if let Some(first) = seen.get(&case.key()) {
+            return Err(first.clone());
         }
         let base_name = match given {
             Some(g) if !given_slug(&g).is_empty() => given_slug(&g),
@@ -2475,27 +2480,35 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
             },
         };
         let name = reserve_case_name(&mut taken, base_name, n);
+        seen.insert(case.key(), name.clone());
         planned.push((name, case));
-        true
+        Ok(())
     };
     let mut bases = Vec::new();
     let mut counts = [0usize; 3];
     for case in examples {
-        if push("example", counts[0] + 1, None, case.clone()) {
+        if push("example", counts[0] + 1, None, case.clone()).is_ok() {
             counts[0] += 1;
             bases.push(case);
         }
     }
+    // An input line that repeats an earlier case (same arguments, stdin, environment and files)
+    // is not run again; the outcome names it and the case it repeats.
+    let mut duplicate_inputs = Vec::new();
     for (given, case) in inputs {
-        if push("input", counts[1] + 1, given, case.clone()) {
-            counts[1] += 1;
-            bases.push(case);
+        let label = given.clone().unwrap_or_else(|| case.args.join(" "));
+        match push("input", counts[1] + 1, given, case.clone()) {
+            Ok(()) => {
+                counts[1] += 1;
+                bases.push(case);
+            }
+            Err(first) => duplicate_inputs.push(format!("{label} ({first})")),
         }
     }
     let mut no_args_fallback = false;
     if bases.is_empty() {
         let case = Case::new(Vec::new());
-        if push("example", 1, Some("no-args".to_string()), case.clone()) {
+        if push("example", 1, Some("no-args".to_string()), case.clone()).is_ok() {
             no_args_fallback = true;
         }
         bases.push(case);
@@ -2505,7 +2518,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         let (traps, dropped) = trap_cases(&bases);
         traps_dropped = dropped;
         for case in traps {
-            if push("trap", counts[2] + 1, None, case) {
+            if push("trap", counts[2] + 1, None, case).is_ok() {
                 counts[2] += 1;
             }
         }
@@ -2556,6 +2569,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         cases: 0,
         examples: counts[0],
         inputs: counts[1],
+        duplicate_inputs,
         no_args: 0,
         traps: counts[2],
         traps_dropped,

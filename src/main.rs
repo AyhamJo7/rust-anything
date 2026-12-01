@@ -1015,16 +1015,24 @@ fn counted(n: usize, word: &str) -> String {
 
 /// What `app record` prints when it finishes: every count singular for one, so a one-trap
 /// recording does not say "1 traps".
+#[allow(clippy::too_many_arguments)]
 fn recorded_summary(
     cases: usize,
     dir: &std::path::Path,
     examples: usize,
     inputs: usize,
+    duplicates: usize,
     no_args: usize,
     traps: usize,
     dropped: Option<usize>,
 ) -> String {
     let mut parts = format!("{examples} from examples, {inputs} from inputs");
+    if duplicates > 0 {
+        parts.push_str(&format!(
+            ", {} skipped",
+            counted(duplicates, "duplicate input")
+        ));
+    }
     if no_args > 0 {
         parts.push_str(&format!(", {} with no arguments", counted(no_args, "run")));
     }
@@ -2342,11 +2350,18 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                     &outcome.dir,
                     outcome.examples,
                     outcome.inputs,
+                    outcome.duplicate_inputs.len(),
                     outcome.no_args,
                     outcome.traps,
                     (outcome.traps_dropped > 0).then_some(outcome.traps_dropped)
                 )
             );
+            if !outcome.duplicate_inputs.is_empty() {
+                say!(
+                    "Duplicate inputs (the same arguments, stdin, environment and files as the case in parentheses; not recorded again): {}",
+                    outcome.duplicate_inputs.join(", ")
+                );
+            }
             for (kind, what) in [
                 (
                     app::NoiseKind::Lines,
@@ -2890,20 +2905,29 @@ mod tests {
         // already singular.
         let dir = Path::new("/tmp/app-cases");
         assert_eq!(
-            recorded_summary(1, dir, 0, 0, 0, 1, None),
+            recorded_summary(1, dir, 0, 0, 0, 0, 1, None),
             "Recorded 1 case in /tmp/app-cases (0 from examples, 0 from inputs, 1 trap)"
         );
         assert_eq!(
-            recorded_summary(2, dir, 1, 1, 0, 61, None),
+            recorded_summary(2, dir, 1, 1, 0, 0, 61, None),
             "Recorded 2 cases in /tmp/app-cases (1 from examples, 1 from inputs, 61 traps)"
         );
         assert_eq!(
-            recorded_summary(1, dir, 0, 0, 0, 0, Some(1)),
+            recorded_summary(1, dir, 0, 0, 0, 0, 0, Some(1)),
             "Recorded 1 case in /tmp/app-cases (0 from examples, 0 from inputs, 0 traps, 1 trap dropped)"
         );
         assert_eq!(
-            recorded_summary(1, dir, 0, 0, 1, 0, None),
+            recorded_summary(1, dir, 0, 0, 0, 1, 0, None),
             "Recorded 1 case in /tmp/app-cases (0 from examples, 0 from inputs, 1 run with no arguments, 0 traps)"
+        );
+        // Input lines that repeat an earlier case are counted, not dropped without a word.
+        assert_eq!(
+            recorded_summary(3, dir, 0, 3, 17, 0, 0, None),
+            "Recorded 3 cases in /tmp/app-cases (0 from examples, 3 from inputs, 17 duplicate inputs skipped, 0 traps)"
+        );
+        assert_eq!(
+            recorded_summary(1, dir, 0, 1, 1, 0, 0, None),
+            "Recorded 1 case in /tmp/app-cases (0 from examples, 1 from inputs, 1 duplicate input skipped, 0 traps)"
         );
     }
 

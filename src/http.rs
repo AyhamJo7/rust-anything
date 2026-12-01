@@ -2037,6 +2037,7 @@ pub(crate) fn record(
         cases: 0,
         examples: counts[0],
         inputs: counts[1],
+        duplicate_inputs: Vec::new(),
         no_args: 0,
         traps: counts[2],
         traps_dropped,

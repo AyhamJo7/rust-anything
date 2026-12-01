@@ -1778,3 +1778,48 @@ fn drift_prints_singular_case_for_one_case_recording() {
     );
     std::fs::remove_dir_all(&repo).unwrap();
 }
+
+#[test]
+fn record_names_input_lines_that_repeat_an_earlier_case() {
+    // jmespath.py's compliance suite repeats 17 of its cases: a repeated line is not run again,
+    // and the outcome says which line it was and which case it repeats.
+    if !common::have("python3") {
+        return;
+    }
+    let repo = std::env::temp_dir().join(format!("ra-dup-inputs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("echo.py"), "import sys\nprint(' '.join(sys.argv[1:]))\n").unwrap();
+    let inputs = repo.join("inputs.jsonl");
+    std::fs::write(
+        &inputs,
+        "{\"name\": \"first\", \"args\": [\"a\"]}\n\
+         {\"name\": \"other\", \"args\": [\"b\"]}\n\
+         {\"name\": \"again\", \"args\": [\"a\"]}\n",
+    )
+    .unwrap();
+    let outcome = app::record(&RecordOptions {
+        repo: &repo,
+        run: &words("python3 echo.py"),
+        inputs: Some(&inputs),
+        normalize: &[],
+        name: None,
+        traps: false,
+        timeout_secs: None,
+        http: None,
+        server_args: None,
+        fresh: None,
+        pace_ms: None,
+        port: None,
+        float_tolerance: None,
+        float_files: &[],
+        effects: None,
+        ready_secs: None,
+        ready_request: None,
+        sandbox: false,
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&repo).unwrap();
+    assert_eq!(outcome.inputs, 2);
+    assert_eq!(outcome.duplicate_inputs, ["again (first)"]);
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `app record` says when it skips an `--inputs` line that repeats an earlier case (the same
+  arguments, stdin, environment and files): the summary counts them (`1644 from inputs, 17
+  duplicate inputs skipped`), a line names each with the case it repeats, and `--json` has them
+  in `duplicate_inputs`. Before, the count only came out short (#1140).
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by
