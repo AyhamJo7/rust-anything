@@ -8,7 +8,9 @@ else `serde_json::Value`. `*args`, `**kwargs` and generators keep a function in 
 
 - **Errors**: `raise` becomes `Err("ValueError: message")`. A built-in exception goes by its name,
   the original's own class by its dotted path (`Err("mypkg.errors.ParseError: message")`), which
-  the bindings import. `diff` compares the exception type, not the message, and counts a `TypeError`
+  the bindings import; a class whose constructor takes other arguments than the message, or none,
+  is made without running its `__init__` and prints the message, and `except` on it still catches
+  it. `diff` compares the exception type, not the message, and counts a `TypeError`
   from the bindings (arguments they rejected) as agreeing with any error.
 - **None**: `Optional[T]` and `T | None` are `Option<T>`; decide per parameter what `None` means.
 - **Numbers**: ints never overflow in Python. `int` is `i64`; inside JSON values an int beyond 2**53

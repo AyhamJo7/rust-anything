@@ -6,6 +6,42 @@
   unit imports (`pytest-cov`, `setuptools`, `wheel`, `coverage`, `tox`, `ruff`... from a dev
   `requirements.txt`): the crate table marks the tooling row with `tooling = true`, and such a
   dependency is still listed. jmespath.py went from five dependency decisions to one (#1136).
+- `app record` warns when every case (two or more) failed with the same exit code and the same
+  error output, quoting its last line (`same_failure` in `--json`): a command that never reached
+  the app, such as `python3 bin/jp.py` without its package on the path, recorded a
+  `ModuleNotFoundError` per case and read as a complete recording (#1142).
+- `app lift` no longer fails its `cargo test` on a normalizer that spans lines (a traceback's
+  frames folded into one `[..]`): trycmd reads `[..]` inside one line only, so the cases whose
+  output holds a `[..]` are skipped in `rust/app/tests/app_cases.rs` when such a normalizer is
+  saved, `app replay` keeps checking them, and the "replay in CI" note counts them (#1134).
+- `app front-door` no longer takes a CLI's free-text first argument for subcommands: when a
+  successful case starts with an argument that is neither a word nor a flag (`foo.bar[0]`), the
+  app has one root command and its flags come from every successful case. jmespath.py's `jp.py`
+  got 44 "commands" (expressions such as `foo`) and lost `--ast` and `-f`, and those cases could
+  never stop falling back (#1130).
+- Source walks leave out the repository's `rust/` folder once rust-anything works in it (a
+  recording in `rust/app-cases/` or a front door in `rust/app/`), so `analyze` no longer counts
+  the port's own scripts as units, entry points or dependencies: mid-port, jmespath.py read as
+  16 files in 8 units with `rust/inputs/*.py` as entry points, and is 10 files in 3 units again.
+  A project's own `rust/` folder without that state is read as before (#1138).
+- `refresh` puts `cdylib` back in a PyO3, napi or wasm crate's `crate-type` when it is missing,
+  keeping the kinds already there: on a unit crate `app lift` had made a plain library, it
+  regenerated the bindings but `build` then found no extension module (#1150).
+- Python ports can raise the original's own exception class when its constructor takes other
+  arguments than the message, or none (`ParseError(position, token, type)`, `EmptyError()`): the
+  bindings make it without running `__init__`, with the message as its `args`, and a class whose
+  own `__str__` reads what `__init__` sets is raised through a same-named subclass that prints the
+  message, so `except` on the class still catches it. Before, these became `ValueError` and failed
+  `diff`; a jmespath.py port went from 3103/3441 to 3441/3441 (#1128).
+- The generated `pyconv.rs` passes clippy 1.98 (`as_chunks` instead of `chunks_exact(2)` for the
+  UTF-16 units of a string with lone surrogates), so `gate` no longer fails a Python port on
+  generated code; a test runs `clippy -D warnings` on a bridged PyO3 crate (#1132).
+- `analyze` no longer counts Python `%` string formatting (`"x=%s" % x`, implicitly joined
+  literals, bytes, in parentheses) as "Division and modulo": only a `%` whose left side may be a
+  number is. On jmespath.py the 31 false hits are gone and the readiness of `jmespath/` goes from
+  6 to 16 (#1124).
+- `analyze` also flags Ruby `/=` and `%=` as `Division and modulo` and `**=` and `<<=` as
+  `Integer width and overflow`, alongside `/`, `%`, `**` and `<<`.
 - A whole-repository audit for implicit state machines, following Tobi Lütke's advice (list every
   state machine, model it in TLA+), read every line of `src/`, `tests/`, CI and the scripts,
   modelled the risky ones with [everystate](https://github.com/mattzcarey/everystate) by

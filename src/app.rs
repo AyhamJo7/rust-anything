@@ -1885,6 +1885,11 @@ pub struct RecordOutcome {
     pub noise: Vec<Noise>,
     /// Cases whose exit code or written files differed between the two runs.
     pub unstable: Vec<String>,
+    /// Every case (two or more) failed with the same exit code and the same standard error: the
+    /// original most likely never ran (a missing module, a wrong path in the command). The last
+    /// line of that error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_failure: Option<String>,
     /// Cases not written: the original timed out or did not answer.
     pub timed_out: Vec<String>,
     /// The cases this recording wrote.
@@ -2074,6 +2079,26 @@ pub(crate) fn settle_text(
         }
         _ => (a.to_vec(), (a != b).then_some(NoiseKind::Values), true),
     }
+}
+
+/// The last line of the standard error every recorded case printed, when there are two or more
+/// and all failed the same way: same non-zero exit code, same error output.
+fn same_failure<'a>(mut recorded: impl Iterator<Item = &'a Recorded>) -> Option<String> {
+    let first = recorded.next()?;
+    let mut count = 1;
+    for rec in recorded {
+        if rec.status != first.status || rec.stderr != first.stderr {
+            return None;
+        }
+        count += 1;
+    }
+    let failed = !matches!(first.status, Status::Code(0));
+    let last = String::from_utf8_lossy(&first.stderr)
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim().to_string())?;
+    (count >= 2 && failed).then_some(last)
 }
 
 fn settle(norm: &Normalizers, case: &Case, one: &Run, two: &Run) -> Recorded {
@@ -2562,6 +2587,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         noisy: Vec::new(),
         noise: Vec::new(),
         unstable: Vec::new(),
+        same_failure: None,
         timed_out: Vec::new(),
         recorded: Vec::new(),
         skipped_examples: Vec::new(),
@@ -2612,6 +2638,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
         "the recording holds the value of an environment variable whose name says it is a secret, in {}: it would be committed with the cases. Record with `env -u NAME` for each variable named, or change the inputs. Nothing was written",
         leaked.join(", ")
     );
+    outcome.same_failure = same_failure(settled.iter().map(|(_, _, rec)| rec));
     let mut meta = CaseMeta::load(&dir).unwrap_or_default().unwrap_or_default();
     meta.original = original_runtime(&repo, &config.run);
     for (name, case, rec) in settled {
@@ -2905,6 +2932,58 @@ pub(crate) fn cases_with_normalized_file_names(
     }
     cases.sort();
     Ok(cases)
+}
+
+/// Whether a normalizer pattern can match a line break. Its `[..]` then stands for several
+/// lines, which trycmd (a wildcard inside one line) cannot match again.
+pub(crate) fn spans_lines(pattern: &str) -> bool {
+    use regex_syntax::hir::{Class, Hir, HirKind};
+    fn walk(hir: &Hir) -> bool {
+        match hir.kind() {
+            HirKind::Literal(lit) => lit.0.contains(&b'\n'),
+            HirKind::Class(Class::Unicode(class)) => class
+                .ranges()
+                .iter()
+                .any(|r| r.start() <= '\n' && '\n' <= r.end()),
+            HirKind::Class(Class::Bytes(class)) => class
+                .ranges()
+                .iter()
+                .any(|r| r.start() <= b'\n' && b'\n' <= r.end()),
+            HirKind::Repetition(rep) => walk(&rep.sub),
+            HirKind::Capture(cap) => walk(&cap.sub),
+            HirKind::Concat(all) | HirKind::Alternation(all) => all.iter().any(walk),
+            HirKind::Empty | HirKind::Look(_) => false,
+        }
+    }
+    regex_syntax::parse(pattern).is_ok_and(|hir| walk(&hir))
+}
+
+/// The cases trycmd cannot check because a saved normalizer that spans lines may have rewritten
+/// what they print or write: with such a normalizer, every case whose standard output or error
+/// (in its `.stdout`/`.stderr` file or inline in its `.toml`) or a file it wrote holds a `[..]`.
+pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec<String> {
+    if !config.normalizers.values().any(|p| spans_lines(p)) {
+        return Vec::new();
+    }
+    let wild = |bytes: &Option<Vec<u8>>| {
+        bytes
+            .as_deref()
+            .is_some_and(|b| String::from_utf8_lossy(b).contains("[..]"))
+    };
+    load_specs(&cases_dir(repo))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|spec| {
+            wild(&spec.stdout)
+                || wild(&spec.stderr)
+                || spec.out_dir.as_deref().is_some_and(|dir| {
+                    read_files(dir)
+                        .values()
+                        .any(|bytes| String::from_utf8_lossy(bytes).contains("[..]"))
+                })
+        })
+        .map(|spec| spec.name)
+        .collect()
 }
 
 fn load_spec(dir: &Path, path: &Path) -> Result<Spec> {
@@ -4610,6 +4689,65 @@ mod tests {
         assert_eq!(found, ["named", "plain"]);
         config.normalize.push("nope".into());
         assert!(Normalizers::new(&config).is_err());
+    }
+
+    #[test]
+    fn a_normalizer_across_lines_leaves_its_cases_to_replay() {
+        assert!(spans_lines(
+            r"Traceback \(most recent call last\):\n(?:  [^\n]*\n)*"
+        ));
+        assert!(spans_lines(r"[^x]+"));
+        assert!(spans_lines(r"\s+"));
+        assert!(!spans_lines(TIMESTAMP));
+        assert!(!spans_lines(r"id-[0-9]+"));
+        assert!(!spans_lines(r".*"));
+        let repo = temp_dir("across-lines").unwrap();
+        let dir = cases_dir(&repo);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in [
+            ("crash.toml", "bin.name = \"tool\"\n"),
+            ("crash.stderr", "[..]ValueError: bad\n"),
+            ("noise.toml", "bin.name = \"tool\"\n"),
+            ("noise.stdout", "took [..] ms\n"),
+            ("plain.toml", "bin.name = \"tool\"\n"),
+            ("plain.stdout", "42\n"),
+            ("plain.stderr", ""),
+            // Expected output inline in the case file, as a hand-written case may have it.
+            (
+                "inline.toml",
+                "bin.name = \"tool\"\nstdout = \"[..]ValueError: bad\\n\"\n",
+            ),
+            // A written file the normalizer folded is compared by trycmd as well.
+            ("report.toml", "bin.name = \"tool\"\n"),
+            ("report.out/log.txt", "[..]done\n"),
+        ] {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let mut config = Config {
+            schema: SCHEMA.to_string(),
+            name: "app".to_string(),
+            run: Vec::new(),
+            normalize: vec!["timestamps".into()],
+            normalizers: BTreeMap::from([("id".to_string(), r"id-[0-9]+".to_string())]),
+            timeout_secs: 30,
+            http: None,
+            float_tolerance: None,
+            float_files: BTreeMap::new(),
+            unordered: BTreeMap::new(),
+            effects: None,
+            fresh: Vec::new(),
+            recorded: Vec::new(),
+        };
+        assert!(cases_normalized_across_lines(&repo, &config).is_empty());
+        config.normalizers.insert(
+            "traceback".into(),
+            r"Traceback \(most recent call last\):\n(?:  [^\n]*\n)*".into(),
+        );
+        let found = cases_normalized_across_lines(&repo, &config);
+        std::fs::remove_dir_all(&repo).unwrap();
+        assert_eq!(found, ["crash", "inline", "noise", "report"]);
     }
 
     #[test]
