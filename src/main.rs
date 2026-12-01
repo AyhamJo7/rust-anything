@@ -2331,9 +2331,16 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 ready_request: ready.as_deref(),
                 sandbox,
             })?;
+            // A lifted app's trycmd test chose its skips from the old recording.
+            let refreshed = lift::refresh_cases_test(&repo)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&outcome)?);
                 return Ok(ExitCode::SUCCESS);
+            }
+            if let Some(skipped) = refreshed {
+                say!(
+                    "Updated rust/app/tests/app_cases.rs for the new cases: trycmd skips {skipped} that `app replay` still checks"
+                );
             }
             say!(
                 "{}",
