@@ -2977,7 +2977,12 @@ mod tests {
         assert!(refused(json!({ "keep": "yes" })).contains("keep"));
         assert!(refused(json!({ "strict": 1 })).contains("strict"));
         assert!(refused(json!({ "lang": ["klingon"] })).contains("`lang` must be language names"));
-        assert!(refused(json!({ "lang": ["go"] })).contains("no built-in original for Go"));
+        // The wording depends on whether `go` is on PATH; both say Go has no built-in original.
+        let go = refused(json!({ "lang": ["go"] }));
+        assert!(
+            go.contains("Go") && go.contains("no built-in original"),
+            "{go}"
+        );
         assert!(call("bench", &json!({ "crate": ".", "min_ms": -5 })).is_err());
         assert!(call("report", &json!({ "crate": ".", "min_ms": "100" })).is_err());
         assert!(call("diff", &json!({ "crate": ".", "float_tolerance": "1e-9" })).is_err());
