@@ -298,6 +298,11 @@ enum Cmd {
         /// (Linux) or sandbox-exec (macOS) is missing rather than fuzzing unsandboxed.
         #[arg(long)]
         sandbox: bool,
+        /// Command that prints each round's inputs in `record --inputs` format, in place of the
+        /// built-in generator. It runs with `RUST_ANYTHING_SEED` (the round's seed) and
+        /// `RUST_ANYTHING_CASES` set; a non-zero exit or a bad line fails the run.
+        #[arg(long, value_name = "COMMAND")]
+        generator: Option<String>,
         /// Print the machine-readable report as JSON.
         #[arg(long)]
         json: bool,
@@ -1244,8 +1249,11 @@ fn run() -> Result<ExitCode> {
             let float_tolerance = float_tolerance
                 .map(|t| rust_anything::tolerance::check_bounded(t, allow_large_tolerance))
                 .transpose()?;
+            let mut _run_inputs = rust_anything::from_tests::RunInputsGuard::new(&crate_dir);
+            let mut captured_inputs = None;
             let inputs = if from_tests {
                 let c = rust_anything::from_tests::capture(&crate_dir, &test_command)?;
+                _run_inputs.track(&c.inputs);
                 let total_calls = c.per_function.values().sum::<usize>();
                 let call_noun = if total_calls == 1 { "call" } else { "calls" };
                 say!(
@@ -1263,15 +1271,21 @@ fn run() -> Result<ExitCode> {
                 for s in &c.skipped {
                     say!("  not captured: {s}");
                 }
-                Some(rust_anything::from_tests::with_own_inputs(
+                let combined = rust_anything::from_tests::with_own_inputs(
                     &crate_dir,
                     inputs.as_deref(),
                     &c.inputs,
-                )?)
+                )?;
+                _run_inputs.track(&combined);
+                captured_inputs = Some(c.inputs);
+                Some(combined)
             } else {
                 inputs
             };
             let _lock = rust_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
+            if let Some(captured) = &captured_inputs {
+                rust_anything::from_tests::publish_test_inputs(&crate_dir, captured)?;
+            }
             let settings = rust_anything::recording::Settings::save(&crate_dir)?;
             let recorded = (|| {
                 if let Some(t) = float_tolerance {
@@ -1399,6 +1413,13 @@ fn run() -> Result<ExitCode> {
                 .and_then(rust_anything::recording::coverage_line)
             {
                 say!("Coverage: {line}");
+            }
+            if !outcome.decoded.is_empty() {
+                say!(
+                    "Decoded inside: {}: most generated values fail the decode; give real \
+                     payloads with `--inputs`",
+                    outcome.decoded.join(", ")
+                );
             }
         }
         Cmd::Refresh { crate_dir, batch } => {
@@ -1622,6 +1643,7 @@ fn run() -> Result<ExitCode> {
             keep,
             resolve_from,
             sandbox,
+            generator,
             json,
             node_args,
         } => {
@@ -1648,6 +1670,7 @@ fn run() -> Result<ExitCode> {
                 resolve_from: resolve_from.as_deref(),
                 node_args: &node_args,
                 sandbox,
+                generator: generator.as_deref(),
             })?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&f)?);

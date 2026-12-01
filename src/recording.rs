@@ -330,6 +330,59 @@ pub fn node_coverage(dir: &Path, m: &Manifest) -> Option<Value> {
     (!out.is_empty()).then(|| json!({ "lines": total, "reached": total_reached, "files": out }))
 }
 
+/// Line coverage of the unit's files from the reports the Python driver writes to `dir`, one per
+/// record run (`python-<pid>.json`: for each file, the lines that hold code and the ones the cases
+/// ran). A line counts as reached when any run reached it.
+pub fn python_coverage(dir: &Path, m: &Manifest) -> Option<Value> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let root = m.root.canonical().unwrap_or_else(|_| m.root.clone());
+    let mut files: BTreeMap<String, (BTreeSet<u64>, BTreeSet<u64>)> = BTreeMap::new();
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("python-") {
+            continue;
+        }
+        let Some(report) = std::fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        else {
+            continue;
+        };
+        for (path, f) in report.as_object().into_iter().flatten() {
+            let path = Path::new(path);
+            let file = path
+                .strip_prefix(&root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let (lines, reached) = files.entry(file).or_default();
+            let numbers = |key: &str| {
+                f[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_u64)
+                    .collect::<Vec<u64>>()
+            };
+            lines.extend(numbers("lines"));
+            reached.extend(numbers("reached"));
+        }
+    }
+    let (mut total, mut total_reached) = (0u64, 0u64);
+    let mut out = Vec::new();
+    for (file, (lines, reached)) in files {
+        let reached: BTreeSet<u64> = reached.intersection(&lines).copied().collect();
+        total += lines.len() as u64;
+        total_reached += reached.len() as u64;
+        out.push(json!({
+            "file": file,
+            "lines": lines.len(),
+            "reached": reached.len(),
+            "missed": spans(lines.difference(&reached).map(|n| *n as usize)),
+        }));
+    }
+    (!out.is_empty()).then(|| json!({ "lines": total, "reached": total_reached, "files": out }))
+}
+
 /// Whether a V8 `file://` URL names `real`. On Windows the URL is `file:///C:/...`, so the slash
 /// before the drive letter goes (`walk::file_url_path`) and `/` and `\` compare as separators.
 fn same_file(url: &str, real: &Path) -> bool {
@@ -860,25 +913,26 @@ pub fn known_diffs(crate_dir: &Path) -> Result<Vec<Value>> {
 
 /// Counts the mismatches a known-diffs entry explains as passed (in `accepted`), and records the
 /// entries no mismatch matched (in `stale_known`). A mismatch is explained only when the port
-/// gives exactly the entry's `actual`: a different wrong result still fails.
+/// gives exactly the entry's `actual`: a different wrong result still fails. `accepted` counts
+/// cases, not entries: one entry explains every recorded copy of its case, and every entry that
+/// matches a mismatch is in use.
 pub fn apply_known(mut outcome: DiffOutcome, entries: &[Value]) -> DiffOutcome {
     if entries.is_empty() {
         return outcome;
     }
     let mut used = vec![false; entries.len()];
+    let before = outcome.mismatches.len();
     outcome.mismatches.retain(|m| {
-        let hit = entries.iter().position(|e| {
-            e["fn"] == m["fn"] && e["args"] == m["args"] && e["actual"] == m["actual"]
-        });
-        match hit {
-            Some(i) => {
-                used[i] = true;
-                false
+        let mut explained = false;
+        for (e, u) in entries.iter().zip(used.iter_mut()) {
+            if e["fn"] == m["fn"] && e["args"] == m["args"] && e["actual"] == m["actual"] {
+                *u = true;
+                explained = true;
             }
-            None => true,
         }
+        !explained
     });
-    let accepted = used.iter().filter(|u| **u).count();
+    let accepted = before - outcome.mismatches.len();
     outcome.accepted = accepted;
     outcome.failed -= accepted.min(outcome.failed);
     outcome.passed += accepted;
@@ -1005,6 +1059,27 @@ mod tests {
         assert_eq!(out.mismatches.len(), 1);
         assert_eq!(out.mismatches[0]["args"], json!([2]));
         assert_eq!(out.stale_known.len(), 2);
+    }
+
+    #[test]
+    fn one_known_diffs_entry_explains_every_copy_of_a_case_recorded_twice() {
+        let mismatch = json!({"fn": "f", "args": [1], "expected": {"ok": 1}, "actual": {"ok": 2}});
+        let twice = || DiffOutcome {
+            total: 3,
+            passed: 1,
+            failed: 2,
+            mismatches: vec![mismatch.clone(), mismatch.clone()],
+            ..DiffOutcome::default()
+        };
+        let entry = json!({"fn": "f", "args": [1], "actual": {"ok": 2}, "reason": "fixed a bug"});
+        let out = apply_known(twice(), std::slice::from_ref(&entry));
+        assert_eq!((out.passed, out.failed, out.accepted), (3, 0, 2));
+        assert!(out.mismatches.is_empty());
+        assert!(out.stale_known.is_empty());
+        // A second entry for the same case is not stale: it explains the same mismatches.
+        let out = apply_known(twice(), &[entry.clone(), entry]);
+        assert_eq!((out.passed, out.failed, out.accepted), (3, 0, 2));
+        assert!(out.stale_known.is_empty());
     }
 
     #[test]

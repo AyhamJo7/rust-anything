@@ -842,6 +842,7 @@ fn tool_schemas() -> Value {
                 "keep": { "type": "string", "enum": ["mismatches", "all"], "description": "Append the mismatching fresh cases, or all of them, to cases.jsonl." },
                 "resolve_from": { "type": "string", "description": "Resolve npm packages the original imports from this folder's node_modules." },
                 "sandbox": { "type": "boolean", "description": "Run the original in every round as record's sandbox does: no network, its repository read-only and a CPU limit and, on Linux only, a memory limit. Fails when bubblewrap (Linux) or sandbox-exec (macOS) is missing rather than fuzzing unsandboxed." },
+                "generator": { "type": "string", "description": "Command that prints each round's inputs in record's --inputs format ({\"fn\": .., \"args\": [..]}, kwargs and class lines), in place of the built-in generator; it runs with RUST_ANYTHING_SEED and RUST_ANYTHING_CASES set, so a seed replays it. A non-zero exit or a bad line fails the run." },
                 "node_args": { "type": "array", "items": { "type": "string" }, "description": "Extra arguments for node, e.g. [\"--import=tsx\"]." },
             }, "required": ["crate"] },
         },
@@ -1256,15 +1257,18 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 !sandbox || test_command.is_empty(),
                 crate::from_tests::NOT_SANDBOXED
             );
+            let mut _run_inputs = crate::from_tests::RunInputsGuard::new(&crate_dir);
+            let mut captured_inputs = None;
             let captured = if test_command.is_empty() {
                 None
             } else {
                 let c = crate::from_tests::capture(&crate_dir, &test_command)?;
-                inputs = Some(crate::from_tests::with_own_inputs(
-                    &crate_dir,
-                    inputs.as_deref(),
-                    &c.inputs,
-                )?);
+                _run_inputs.track(&c.inputs);
+                let combined =
+                    crate::from_tests::with_own_inputs(&crate_dir, inputs.as_deref(), &c.inputs)?;
+                _run_inputs.track(&combined);
+                captured_inputs = Some(c.inputs);
+                inputs = Some(combined);
                 Some(serde_json::json!({
                     "per_function": c.per_function,
                     "not_captured": c.skipped,
@@ -1272,6 +1276,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 }))
             };
             let _lock = crate::fuzz::RecordingLock::take_recovered(&crate_dir)?;
+            if let Some(captured_path) = &captured_inputs {
+                crate::from_tests::publish_test_inputs(&crate_dir, captured_path)?;
+            }
             let settings = crate::recording::Settings::save(&crate_dir)?;
             let recorded = (|| {
                 if let Some(t) = float_tolerance {
@@ -1450,6 +1457,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let crate_dir = path("crate")?;
             let resolve_from = opt_path("resolve_from")?;
             let keep = keep_arg(args)?;
+            let generator = opt_string(args, "generator")?;
             let time = match opt_f64(args, "time")? {
                 Some(0.0) => Some(std::time::Duration::ZERO),
                 Some(t) if t.is_finite() && t > 0.0 => {
@@ -1469,6 +1477,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 resolve_from: resolve_from.as_deref(),
                 node_args: &strings("node_args")?,
                 sandbox: opt_bool(args, "sandbox")?.unwrap_or(false),
+                generator: generator.as_deref(),
             })?)?
         }
         "shadow" => {
@@ -2604,8 +2613,10 @@ mod tests {
     }
 
     /// Input lines, each sent once the file it waits for (if any) exists.
+    #[cfg(unix)]
     struct Gated(std::collections::VecDeque<(Option<PathBuf>, Vec<u8>)>);
 
+    #[cfg(unix)]
     impl std::io::Read for Gated {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             let Some((gate, line)) = self.0.front_mut() else {
@@ -2627,6 +2638,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn serve_lines(lines: &[(Option<&Path>, Value)]) -> (Vec<Value>, Duration) {
         let input = Gated(
             lines

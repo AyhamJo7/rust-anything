@@ -557,6 +557,7 @@ fn cli_package_runs_the_front_door_and_falls_back_to_the_pinned_original() {
 }
 
 /// A front door whose release binary is a stand-in, with one wired unit crate beside it.
+#[cfg(unix)]
 fn cli_with_unit(tag: &str) -> PathBuf {
     let root = project(
         tag,
@@ -595,6 +596,7 @@ fn cli_with_unit(tag: &str) -> PathBuf {
     root
 }
 
+#[cfg(unix)]
 fn set_modified(path: &Path, when: std::time::SystemTime) {
     std::fs::File::options()
         .write(true)
@@ -604,6 +606,7 @@ fn set_modified(path: &Path, when: std::time::SystemTime) {
         .unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn cli_package_refuses_a_binary_older_than_the_wired_crates() {
     if !common::have("node") || package::host_key().is_none() {
@@ -642,6 +645,7 @@ fn cli_package_refuses_a_binary_older_than_the_wired_crates() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn cli_package_refuses_an_original_that_is_not_the_recorded_one() {
     if !common::have("node") || package::host_key().is_none() {
@@ -672,6 +676,7 @@ fn cli_package_refuses_an_original_that_is_not_the_recorded_one() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn cli_package_replays_the_binary_it_ships() {
     if !common::have("node") || package::host_key().is_none() {
