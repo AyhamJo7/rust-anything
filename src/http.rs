@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
-use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+#[cfg(any(test, not(target_os = "linux")))]
+use std::net::TcpListener;
+use std::net::{Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -272,14 +274,43 @@ pub(crate) struct Resp {
     pub(crate) body: Vec<u8>,
 }
 
+/// Binds `addr` to learn that the port is free: the socket, held until dropped, and its port (for
+/// port 0, the one the kernel gave). The socket never listens: a child that another thread spawns
+/// holds a copy of it until it execs, and a listening one would keep the port taken, and accept
+/// connections, after the drop.
+#[cfg(target_os = "linux")]
+pub fn probe_bind(addr: SocketAddr) -> std::io::Result<(std::os::fd::OwnedFd, u16)> {
+    use rustix::net::{AddressFamily, SocketFlags, SocketType, sockopt};
+    let family = if addr.is_ipv4() {
+        AddressFamily::INET
+    } else {
+        AddressFamily::INET6
+    };
+    let socket = rustix::net::socket_with(family, SocketType::STREAM, SocketFlags::CLOEXEC, None)?;
+    // As `TcpListener::bind` sets it, and so that a copy still held does not refuse the next bind.
+    sockopt::set_socket_reuseaddr(&socket, true)?;
+    rustix::net::bind(&socket, &addr)?;
+    let port = SocketAddr::try_from(rustix::net::getsockname(&socket)?)?.port();
+    Ok((socket, port))
+}
+
+/// Elsewhere the probe listens: Windows hands a child no such copy, and BSD refuses a bind over
+/// one whether it listens or not.
+#[cfg(not(target_os = "linux"))]
+pub fn probe_bind(addr: SocketAddr) -> std::io::Result<(TcpListener, u16)> {
+    let listener = TcpListener::bind(addr)?;
+    let port = listener.local_addr()?.port();
+    Ok((listener, port))
+}
+
 /// Picks an ephemeral port free on IPv4 loopback and not already bound on IPv6 loopback
 /// (on dual-stack hosts a port free on `127.0.0.1` can still be bound on `[::1]`, which
 /// `listening()` treats as in use).
 pub fn free_port() -> Result<u16> {
     for _ in 0..16 {
-        let v4 = TcpListener::bind("127.0.0.1:0")?;
-        let port = v4.local_addr()?.port();
-        match TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port))) {
+        // Held through the IPv6 check, so that no other port-0 bind is given it meanwhile.
+        let (_v4, port) = probe_bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+        match probe_bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port))) {
             Ok(_) => return Ok(port),
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
             Err(_) => return Ok(port),
@@ -2781,6 +2812,35 @@ fn decode_base64_strict(input: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A child that another thread spawns holds a copy of every socket until it execs, so a probe
+    /// that listened would still accept connections after it returned.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_port_probe_leaves_nothing_listening_while_other_threads_spawn() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stop = AtomicBool::new(false);
+        // Below every common ephemeral range, so no other test's port-0 bind is handed it.
+        let addr = (30_000..30_100)
+            .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
+            .find(|addr| TcpStream::connect(addr).is_err() && probe_bind(*addr).is_ok())
+            .expect("a free port below the ephemeral range");
+        let answered = std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = Command::new("true").status();
+                    }
+                });
+            }
+            let answered = (0..500)
+                .filter(|_| probe_bind(addr).is_err() || TcpStream::connect(addr).is_ok())
+                .count();
+            stop.store(true, Ordering::Relaxed);
+            answered
+        });
+        assert_eq!(answered, 0, "the probed port was still listening");
+    }
 
     /// `load_spec` reads every field of `HTTP_TEXT_FIELDS` (the list the wildcard sweep walks):
     /// a field added to the list without `load_spec` reading it fails this test. The other

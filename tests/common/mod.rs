@@ -142,7 +142,7 @@ impl Drop for Scratch {
 /// including a wildcard listener that macOS lets a loopback bind share.
 #[allow(dead_code)]
 pub fn fixed_port() -> u16 {
-    use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+    use std::net::{Ipv6Addr, SocketAddr, TcpStream};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU16, Ordering};
     use std::time::Duration;
@@ -162,8 +162,9 @@ pub fn fixed_port() -> u16 {
         if answers(&v4) || answers(&v6) {
             continue;
         }
-        let free = TcpListener::bind(v4).is_ok()
-            && !matches!(TcpListener::bind(v6), Err(e) if e.kind() == std::io::ErrorKind::AddrInUse);
+        use rust_anything::http::probe_bind;
+        let free = probe_bind(v4).is_ok()
+            && !matches!(probe_bind(v6), Err(e) if e.kind() == std::io::ErrorKind::AddrInUse);
         if !free {
             continue;
         }

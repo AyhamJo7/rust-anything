@@ -354,6 +354,12 @@ to a demo crate, build it and keep the lockfile it writes.
 differed once ESLint lived in an install prefix. Replay the original from the same install too:
 a run that fails both ways is the path, not the port.
 
+**A port probe kept listening in another thread's child.** `free_port` and the tests'
+`fixed_port` bound a `TcpListener` and dropped it. A process another thread was spawning held a
+copy until it exec'd, so the port was still taken (`Address already in use`) and a client that
+connected to it got `Connection reset by peer`: with eight threads spawning, 300 of 20,000
+rounds. A probe binds and never listens (`http::probe_bind`).
+
 ## Language plugins
 
 **A tree-sitter supertype never appears in the tree.** `tree-sitter-kotlin-ng` lists

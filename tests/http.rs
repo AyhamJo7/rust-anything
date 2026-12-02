@@ -2591,9 +2591,9 @@ fn shadow_names_a_request_the_original_did_not_answer() {
         "{}",
         String::from_utf8_lossy(&recorded.stderr)
     );
-    let down = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let upstream = down.local_addr().unwrap().to_string();
-    drop(down);
+    // A fixed port stays this test's: one from port 0 can go to another test's server, which then
+    // answers for the original that should be down.
+    let upstream = format!("127.0.0.1:{}", common::fixed_port());
     let port = common::fixed_port();
     let build = format!("{python} server.py");
     let shadow = {
