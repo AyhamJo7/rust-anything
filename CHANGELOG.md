@@ -6,6 +6,8 @@
   starting a process, such a listener could stay open after the check, so the server then started
   on that port failed with `Address already in use`, or a client got `Connection reset by peer`
   (#1239).
+- `book/`: *Rust for Everyone*, a free beginner Rust book, as Markdown in 15 languages (English and 14 draft
+  translations), licensed CC BY 4.0. It is not part of the crate or the npm package (`exclude` in `Cargo.toml`).
 - `app record --normalize name=regex` refuses, before it runs the app, a pattern that matches the
   empty string (`id=`, as from an unset `$PATTERN`, or `id=\d*`), an empty name (`=abc`) and the
   name of a built-in normalizer (`timestamps=x`). Before, the pattern was saved as given and
