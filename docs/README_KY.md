@@ -179,6 +179,12 @@ rust-anything doctor          # түп нускаңызга керек иште�
 | `rust-anything log <repo>` | Ар бир күйгүзүү же өчүрүү, ар бир wire, lift жана gate натыйжасы, `rust/audit.jsonl` ичинен |
 | `rust-anything setup` / `doctor` / `mcp` | Агенттер үчүн орнотуу, иштетүү чөйрөлөрүн текшерүү, MCP сервери |
 
+## Rust үйрөнүү
+
+Rust'ка жаңысызбы же башка тилден келдиңизби? [**Rust for Everyone**](../book/) башталгычтарга арналган акысыз китеп. Андагы ар бир код мисалы компиляцияланып, иштетилген, ал эми китеп дал ушул GitHub'да окулуу үчүн жазылган. Ал англис тилинде жана дагы 14 тилде бар. Котормолор алгачкы нускалар, аларды эне тилинде сүйлөгөндөр оңдосо кубанабыз ([кантип](../book/REVIEWING.md)).
+
+PDF: [English](../book/en/rust-for-everyone-en.pdf) · [简体中文](../book/zh/rust-for-everyone-zh.pdf) · [Español](../book/es/rust-for-everyone-es.pdf) · [Türkçe](../book/tr/rust-for-everyone-tr.pdf) · [Русский](../book/ru/rust-for-everyone-ru.pdf) · [Українська](../book/uk/rust-for-everyone-uk.pdf) · [Deutsch](../book/de/rust-for-everyone-de.pdf) · [Français](../book/fr/rust-for-everyone-fr.pdf) · [日本語](../book/ja/rust-for-everyone-ja.pdf) · [한국어](../book/ko/rust-for-everyone-ko.pdf) · [Português](../book/pt/rust-for-everyone-pt.pdf) · [العربية](../book/ar/rust-for-everyone-ar.pdf) · [Tiếng Việt](../book/vi/rust-for-everyone-vi.pdf) · [हिन्दी](../book/hi/rust-for-everyone-hi.pdf) · [Bahasa Indonesia](../book/id/rust-for-everyone-id.pdf) · [бардык 15 тил](https://rustanything.ai/docs/learn/rust-for-everyone)
+
 ## Лицензия
 
 [MIT](../LICENSE-MIT) / [Apache-2.0](../LICENSE-APACHE) © [Erkam Yaman](https://github.com/erkamyaman). Репозиторийиңиздеги порттор жана генерацияланган код сиздики.
