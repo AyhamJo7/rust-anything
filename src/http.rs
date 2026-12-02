@@ -2823,7 +2823,7 @@ mod tests {
         // Below every common ephemeral range, so no other test's port-0 bind is handed it.
         let addr = (30_000..30_100)
             .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
-            .find(|addr| TcpStream::connect(addr).is_err() && probe_bind(*addr).is_ok())
+            .find(|addr| probe_bind(*addr).is_ok())
             .expect("a free port below the ephemeral range");
         let answered = std::thread::scope(|scope| {
             for _ in 0..8 {
