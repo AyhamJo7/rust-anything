@@ -47,7 +47,7 @@ pub struct Check {
     pub fix: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct Report {
     pub checks: Vec<Check>,
 }
@@ -58,6 +58,26 @@ impl Report {
         self.checks
             .iter()
             .all(|c| !c.required || c.status == Status::Ok)
+    }
+
+    /// The required checks that did not pass, in report order.
+    pub fn missing_required(&self) -> Vec<&str> {
+        self.checks
+            .iter()
+            .filter(|c| c.required && c.status != Status::Ok)
+            .map(|c| c.name.as_str())
+            .collect()
+    }
+}
+
+/// `doctor --json`: the verdict the exit code follows (`ok`), then every check.
+impl Serialize for Report {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("Report", 2)?;
+        s.serialize_field("ok", &self.ok())?;
+        s.serialize_field("checks", &self.checks)?;
+        s.end()
     }
 }
 
@@ -1146,11 +1166,14 @@ pub fn text(r: &Report) -> String {
             }
         }
     }
-    out.push_str(if r.ok() {
-        "\nEverything required is in place. Language runtimes and wasm are optional: each matters only for the languages you port.\n"
+    if r.ok() {
+        out.push_str("\nEverything required is in place. Language runtimes and wasm are optional: each matters only for the languages you port.\n");
     } else {
-        "\nSomething required is missing: cargo, the MCP server, or the setup of an agent found here. Run the fix commands above.\n"
-    });
+        out.push_str(&format!(
+            "\nSomething required is missing: {}. Run the fix commands above.\n",
+            r.missing_required().join(", ")
+        ));
+    }
     out
 }
 
@@ -1416,6 +1439,41 @@ mod tests {
             checks: vec![check(Status::Outdated, true)],
         };
         assert!(!required.ok());
+    }
+
+    #[test]
+    fn the_verdict_names_the_required_checks_that_failed() {
+        let check = |name: &str, status, required| Check {
+            name: name.into(),
+            status,
+            required,
+            detail: String::new(),
+            fix: None,
+        };
+        let report = Report {
+            checks: vec![
+                check("cargo", Status::Ok, true),
+                check("mcp server", Status::Ok, true),
+                check("Claude Code mcp", Status::Missing, true),
+                check("Claude Code skill", Status::Missing, true),
+                check("node", Status::Missing, false),
+            ],
+        };
+        let text = text(&report);
+        assert!(
+            text.ends_with(
+                "Something required is missing: Claude Code mcp, Claude Code skill. Run the fix commands above.\n"
+            ),
+            "{text}"
+        );
+        let verdict = text.lines().last().unwrap();
+        assert!(
+            !verdict.contains("cargo") && !verdict.contains("node"),
+            "{verdict}"
+        );
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["ok"], false);
+        assert_eq!(json["checks"].as_array().unwrap().len(), 5);
     }
 
     fn runtime_named(name: &str) -> &'static Runtime {

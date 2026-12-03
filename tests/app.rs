@@ -1611,6 +1611,43 @@ fn a_library_front_door_prints_one_export_in_the_singular() {
 }
 
 #[test]
+fn app_record_keeps_a_saved_timeout_when_none_is_passed() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let repo = one_off(
+        "keeps-timeout",
+        &[("cli.py", "import sys\nprint('hello', *sys.argv[1:])\n")],
+    );
+    let record = |extra: &[&str], run: &[&str]| {
+        let out = common::cli()
+            .args(["app", "record", ".", "--no-traps"])
+            .args(extra)
+            .args(run)
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let saved = || -> serde_json::Value {
+        serde_json::from_str(
+            &std::fs::read_to_string(app::cases_dir(&repo).join("rust-anything.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    record(&["--timeout", "5"], &["--", python, "cli.py"]);
+    assert_eq!(saved()["timeout_secs"], 5);
+    // Without `--timeout` (and without the command, which is saved too), the saved one stays.
+    record(&[], &[]);
+    assert_eq!(saved()["timeout_secs"], 5, "{}", saved());
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
 fn app_record_and_replay_cli_reject_zero_timeout_without_touching_cases() {
     let repo = one_off("zero-timeout-cli", &[("cli.py", "print('hi')\n")]);
     let cases_dir = repo.join("rust/app-cases");
@@ -1688,6 +1725,87 @@ fn app_replay_with_a_port_on_a_cli_recording_fails_before_running() {
     assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), original_cfg);
     assert_eq!(std::fs::read_to_string(&case_path).unwrap(), original_case);
     std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn drift_lists_an_edited_or_removed_recording_apart_from_upstream_changes() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let repo = one_off(
+        "drift-recording",
+        &[
+            ("cli.py", "import sys\nprint(sys.argv[1].upper())\n"),
+            (
+                "inputs.jsonl",
+                "{\"name\":\"hi\",\"args\":[\"hi\"]}\n{\"name\":\"bye\",\"args\":[\"bye\"]}\n",
+            ),
+        ],
+    );
+    let inputs = repo.join("inputs.jsonl");
+    app::record(&RecordOptions {
+        repo: &repo,
+        run: &[python.to_string(), "cli.py".to_string()],
+        inputs: Some(&inputs),
+        normalize: &[],
+        name: None,
+        traps: false,
+        timeout_secs: None,
+        http: None,
+        server_args: None,
+        fresh: None,
+        pace_ms: None,
+        port: None,
+        float_tolerance: None,
+        float_files: &[],
+        effects: None,
+        ready_secs: None,
+        ready_request: None,
+        sandbox: false,
+    })
+    .unwrap();
+    let dir = app::cases_dir(&repo);
+    std::fs::write(dir.join("hi.stdout"), "HELLO\n").unwrap();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("bye."))
+        {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    let out = drift::drift(&DriftOptions {
+        repo: &repo,
+        build: None,
+        timeout_secs: None,
+    })
+    .unwrap();
+    let report = std::fs::read_to_string(&out.report).unwrap();
+    std::fs::remove_dir_all(&repo).unwrap();
+
+    assert!(out.drifted, "{out:?}");
+    assert!(
+        out.changed.is_empty(),
+        "the original did not change: {out:?}"
+    );
+    let verdicts: Vec<(&str, &str)> = out
+        .recording
+        .iter()
+        .map(|d| (d.case.as_str(), d.verdict.as_str()))
+        .collect();
+    assert!(
+        verdicts.contains(&("hi", "recording edited")),
+        "{verdicts:?}"
+    );
+    assert!(
+        verdicts.contains(&("bye", "recording removed")),
+        "{verdicts:?}"
+    );
+    assert!(report.contains("## Recording changed"), "{report}");
+    assert!(!report.contains("## Changed upstream"), "{report}");
+    assert!(!report.contains("original changed"), "{report}");
 }
 
 #[test]

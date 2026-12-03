@@ -163,6 +163,74 @@ fn every_command_the_skill_names_exists() {
 }
 
 #[test]
+fn english_website_language_overview_matches_the_status_table() {
+    let overview = include_str!("../website/pages/en/docs/languages/overview.md");
+    let status = include_str!("../docs/STATUS.md");
+    let (front, body) = overview.split_once("\n---\n").unwrap();
+    let intro = body
+        .lines()
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .unwrap();
+    let mut gaps = Vec::new();
+
+    for language in rust_anything::lang::Lang::ALL {
+        let name = language.name();
+        if !front.contains(name) || !intro.contains(name) {
+            gaps.push(format!(
+                "{name} is missing from the introduction or metadata"
+            ));
+        }
+        let source_label = format!("| {name} |");
+        let expected = status
+            .lines()
+            .find(|line| line.starts_with(&source_label))
+            .and_then(|line| line.split('|').nth(2))
+            .map(str::trim)
+            .unwrap();
+        let website_link = format!("| [{name}](");
+        let shown = body
+            .lines()
+            .find(|line| line.starts_with(&source_label) || line.starts_with(&website_link))
+            .and_then(|line| line.split('|').nth(2))
+            .map(str::trim);
+        if shown != Some(expected) {
+            gaps.push(format!("{name} should be listed as {expected}"));
+        }
+    }
+
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+}
+
+#[test]
+fn english_website_php_and_csharp_pages_describe_unit_bridges() {
+    for (language, page) in [
+        (
+            "PHP",
+            include_str!("../website/pages/en/docs/languages/php.md"),
+        ),
+        (
+            "C#",
+            include_str!("../website/pages/en/docs/languages/csharp.md"),
+        ),
+    ] {
+        assert!(
+            page.lines()
+                .any(|line| line == format!("title: {language}")),
+            "{language} has an outdated title"
+        );
+        assert!(page.lines().any(|line| line == format!("# {language}")));
+        let today = page
+            .lines()
+            .find(|line| line.starts_with("| Today |"))
+            .unwrap();
+        assert!(
+            today.contains("Unit bridges") && today.contains("whole apps"),
+            "{language} omits a supported workflow: {today}"
+        );
+    }
+}
+
+#[test]
 fn links_between_skill_files_resolve() {
     let mut broken = Vec::new();
     for (file, text) in skill_files() {
@@ -227,6 +295,25 @@ fn the_skill_names_every_tool_the_mcp_server_lists() {
     assert!(
         missing.is_empty(),
         "SKILL.md does not name these MCP tools: {missing:?}"
+    );
+}
+
+#[test]
+fn the_agents_page_names_every_tool_the_mcp_server_lists() {
+    let page = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("website/pages/en/docs/introduction/agents.md"),
+    )
+    .unwrap();
+    let names = mcp_tool_names();
+    assert!(names.len() > 20, "tools/list gave {names:?}");
+    let missing: Vec<&String> = names
+        .iter()
+        .filter(|n| !page.contains(&format!("`{n}`")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "website/pages/en/docs/introduction/agents.md does not name these MCP tools: {missing:?}"
     );
 }
 

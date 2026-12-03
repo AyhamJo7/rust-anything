@@ -35,6 +35,8 @@ pub struct DriftOutcome {
     pub cases: usize,
     /// Cases the original no longer matches: it changed upstream.
     pub changed: Vec<Drifted>,
+    /// Cases whose recording was edited, skipped or removed: the original was not what changed.
+    pub recording: Vec<Drifted>,
     /// Cases the build no longer matches.
     pub failing: Vec<Drifted>,
     /// Examples in the original's docs that no case records.
@@ -45,6 +47,14 @@ pub struct DriftOutcome {
 
 fn fields(f: &Failure) -> Vec<String> {
     f.problems.iter().map(|p| p.field.clone()).collect()
+}
+
+/// `edited`, `skipped` or `removed` when replay found the case's recording itself touched.
+fn recording_change(f: &Failure) -> Option<&str> {
+    f.problems
+        .iter()
+        .find(|p| p.field == "recording")
+        .map(|p| p.at.as_ref().map_or("changed", |at| at.kind.as_str()))
 }
 
 fn failed(outcome: &ReplayOutcome) -> BTreeSet<&str> {
@@ -106,9 +116,26 @@ pub fn drift(opts: &DriftOptions) -> Result<DriftOutcome> {
 
     let original_failed = failed(&original);
     let port_failed = port.as_ref().map(failed).unwrap_or_default();
+    // A case whose files were edited, skipped or removed says nothing about the original: list it
+    // apart, and not as a port failure either, since the recording it was checked against is not
+    // the one `record` wrote.
+    let recording: Vec<Drifted> = original
+        .failures
+        .iter()
+        .filter_map(|f| {
+            recording_change(f).map(|kind| Drifted {
+                case: f.case.clone(),
+                args: f.args.clone(),
+                fields: fields(f),
+                verdict: format!("recording {kind}"),
+            })
+        })
+        .collect();
+    let touched: BTreeSet<&str> = recording.iter().map(|d| d.case.as_str()).collect();
     let changed: Vec<Drifted> = original
         .failures
         .iter()
+        .filter(|f| !touched.contains(f.case.as_str()))
         .map(|f| Drifted {
             case: f.case.clone(),
             args: f.args.clone(),
@@ -124,6 +151,7 @@ pub fn drift(opts: &DriftOptions) -> Result<DriftOutcome> {
     let failing: Vec<Drifted> = port
         .iter()
         .flat_map(|p| &p.failures)
+        .filter(|f| !touched.contains(f.case.as_str()))
         .map(|f| Drifted {
             case: f.case.clone(),
             args: f.args.clone(),
@@ -139,8 +167,12 @@ pub fn drift(opts: &DriftOptions) -> Result<DriftOutcome> {
     let outcome = DriftOutcome {
         build: port.as_ref().map(|p| p.build.clone()),
         cases: original.total,
-        drifted: !changed.is_empty() || !failing.is_empty() || !new.is_empty(),
+        drifted: !changed.is_empty()
+            || !recording.is_empty()
+            || !failing.is_empty()
+            || !new.is_empty(),
         changed,
+        recording,
         failing,
         new,
         report: dir.join(REPORT_FILE),
@@ -212,6 +244,10 @@ fn report(
         out += "## Changed upstream\n\nThe original no longer gives what was recorded. If the change is intended, record again (`rust-anything app record`) and port it.\n";
         diffs(&mut out, &outcome.changed, original);
     }
+    if !outcome.recording.is_empty() {
+        out += "\n## Recording changed\n\nThese cases' files in the recording were edited, marked skipped or removed, so the original was not compared with what `record` wrote, and whether it changed upstream is not known. Restore the files and run `app drift` again, or record them again (`rust-anything app record`) after checking what the original gives.\n";
+        diffs(&mut out, &outcome.recording, original);
+    }
     if let Some(p) = port
         && !outcome.failing.is_empty()
     {
@@ -253,6 +289,7 @@ mod tests {
             cases: 3,
             drifted: !changed.is_empty() || !failing.is_empty() || !new.is_empty(),
             changed,
+            recording: Vec::new(),
             failing,
             new: new.into_iter().map(String::from).collect(),
             report: PathBuf::new(),
@@ -296,6 +333,25 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("## "), "{text}");
+    }
+
+    #[test]
+    fn a_touched_recording_has_its_own_heading() {
+        let mut out = outcome(vec![], vec![], vec![]);
+        out.recording = vec![Drifted {
+            verdict: "recording edited".into(),
+            ..drifted("greet")
+        }];
+        out.drifted = true;
+        let original = replay(
+            &["node", "cli.js"],
+            2,
+            vec![failure("greet", "-hello\n+hi\n")],
+        );
+        let text = report(&out, &original, None);
+        assert!(text.contains("## Recording changed\n"), "{text}");
+        assert!(text.contains("### greet (recording edited)"), "{text}");
+        assert!(!text.contains("## Changed upstream"), "{text}");
     }
 
     #[test]

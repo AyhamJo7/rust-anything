@@ -146,7 +146,7 @@ pub fn enable_only(
         )
     })?;
     let manifest = Manifest::load(&crate_dir)?;
-    supported(&manifest)?;
+    supported_in(&crate_dir, &manifest)?;
     let selected: Option<Vec<&str>> = match only {
         Some(names) => {
             let mut unknown = Vec::new();
@@ -640,6 +640,17 @@ pub fn supported(manifest: &Manifest) -> Result<()> {
             lang.name()
         ),
     }
+}
+
+/// Checks whether `enable` supports the crate and points to its wrapper when a manual switch is needed.
+pub fn supported_in(crate_dir: &Path, manifest: &Manifest) -> Result<()> {
+    let crate_dir = crate_dir
+        .canonical()
+        .unwrap_or_else(|_| crate_dir.to_path_buf());
+    if let Some(advice) = crate::shadow::manual_switch_advice(&crate_dir, manifest) {
+        bail!("{advice}");
+    }
+    supported(manifest)
 }
 
 fn files(manifest: &Manifest) -> Vec<&str> {

@@ -5,9 +5,9 @@ description: rust-anything records what your app does today and checks every pie
 
 # What is rust-anything
 
-<p class="lead">Rewrite your whole app in Rust, one piece at a time. rust-anything records what your Node.js (TypeScript/JavaScript), Python, C, Go, Ruby or Java app does today, then checks every piece of the Rust rewrite against that recording before it moves on, until the app is pure Rust.</p>
+<p class="lead">Rewrite your whole app in Rust, one piece at a time. rust-anything records what your TypeScript/JavaScript, Python, Go, Ruby, Java, C, C#, PHP, Kotlin, PowerShell or Swift app does today, then checks every piece of the Rust rewrite against that recording before it moves on, until the app is pure Rust.</p>
 
-It works on CLIs, HTTP servers and libraries. Your coding agent (Claude Code, Codex, Cursor, Gemini CLI) or you write the Rust. PHP and C# are in [preview](/docs/languages/php).
+It works on CLIs, HTTP servers and libraries. Your coding agent (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) or you write the Rust. How far each language has been checked is on the [languages overview](/docs/languages/overview).
 
 ## What it does, and what it doesn't
 

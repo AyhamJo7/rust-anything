@@ -18,7 +18,7 @@ Done means `gate` passes. It checks:
 - the port at most 3x the original's lines (plus 50 lines for imports and signatures), unless the user allowed the unit more with a `[[size]]` decision and its ADR;
 - the module builds, and every export is present;
 - every recorded case matches, [known diffs](/docs/concepts/diff#known-diffs) included, and the recording is not [stale](/docs/concepts/diff#stale-recordings);
-- for TS/JS, a [coverage](/docs/concepts/coverage) line: how much of the original the cases ran.
+- a recorded case for every export, or a waiver ([coverage](/docs/concepts/coverage)); the line count next to it is information only.
 
 Each failed check carries a `fix`: run that first.
 

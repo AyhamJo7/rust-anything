@@ -10,7 +10,7 @@ rust-anything doctor
 rust-anything doctor --json
 ```
 
-`doctor` checks the language runtimes, the agent setup and the MCP server, and prints the command that fixes each problem. It exits 1 when something required is missing.
+`doctor` checks the language runtimes, the agent setup and the MCP server, and prints the command that fixes each problem. It exits 1 when something required is missing, and its last line names the required checks that failed. `--json` gives the same verdict as `"ok"`, next to `"checks"`.
 
 Run it when a step fails because a runtime, the agent setup or the MCP server is missing or out of date. The workflow skill tells agents to do the same.
 

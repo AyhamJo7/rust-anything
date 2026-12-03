@@ -1,15 +1,15 @@
 ---
-title: C# (preview)
-description: C# is in preview. analyze reads .csproj projects, and a C# CLI or ASP.NET server can be recorded, replayed and put behind a Rust front door.
+title: C#
+description: Bridge public static C# methods to Rust, or record and replay a CLI or ASP.NET server.
 ---
 
-# C# (preview)
+# C#
 
 | | |
 | --- | --- |
 | Unit | a folder of `public static` methods |
 | Bridge | a JSON dispatcher over P/Invoke |
-| Today | whole apps: `app record`, `app replay` and the front door, for CLIs and ASP.NET servers (`dotnet <app>.dll`) |
+| Today | Unit bridges and whole apps. Use `app record`, `app replay` and the front door for CLIs and ASP.NET servers (`dotnet <app>.dll`). |
 | Status | Verified on Google.Protobuf 3.29.0's `CodedOutputStream.ComputeSize.cs`: 2,941/2,941 with 2 lone-surrogate cases in `known-diffs.jsonl`, gate passes; no `shadow`, no `--batch` |
 
 `analyze` reads `.csproj` projects and their NuGet packages (mapped to crates), resolves `using` directives to folders, and flags what C# does differently: `decimal`, `dynamic`, LINQ's deferred queries, `Task`, `lock`, reflection.

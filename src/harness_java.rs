@@ -84,13 +84,19 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
         );
     }
     let mut javac = Command::new("javac");
-    javac.args(["-encoding", "UTF-8", "-nowarn"]);
+    javac.args(["-J-Dfile.encoding=UTF-8", "-encoding", "UTF-8", "-nowarn"]);
     let user = user_classpath();
     if !user.is_empty() {
         javac.arg("-cp").arg(std::env::join_paths(user)?);
     }
+    // The sources go in an argument file: a mid-size project's paths on the command line pass
+    // Windows' 32,767-character limit (os error 206).
+    let argfile = classes.with_extension("javac-sources");
+    std::fs::write(&argfile, javac_argfile(&sources))?;
+    let mut at = std::ffi::OsString::from("@");
+    at.push(&argfile);
     run(
-        javac.arg("-d").arg(&classes).args(&sources),
+        javac.arg("-d").arg(&classes).arg(at),
         if rust {
             "javac (driver and wrapper classes)"
         } else {
@@ -110,6 +116,20 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
         }
     })?;
     Ok(classes)
+}
+
+/// An argument file for javac naming `sources`, one per line. Each path is quoted, so a space
+/// in it stays part of it, and inside quotes javac reads `\` as an escape (`C:\src\tdir` would
+/// hold a tab), so a backslash and a quote are escaped.
+fn javac_argfile(sources: &[PathBuf]) -> String {
+    let mut out = String::new();
+    for p in sources {
+        let path = p.to_string_lossy();
+        out.push('"');
+        out.push_str(&path.replace('\\', "\\\\").replace('"', "\\\""));
+        out.push_str("\"\n");
+    }
+    out
 }
 
 /// Whether javac failed on types it could not find, as a Gradle or Maven module compiled
@@ -263,6 +283,53 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_javac_argfile_quotes_and_escapes_each_path() {
+        let sources = [
+            PathBuf::from("src/a b/A.java"),
+            PathBuf::from(r"C:\src\tdir\B.java"),
+        ];
+        assert_eq!(
+            javac_argfile(&sources),
+            "\"src/a b/A.java\"\n\"C:\\\\src\\\\tdir\\\\B.java\"\n"
+        );
+    }
+
+    /// javac reads the file back as the paths written, a space and (on Windows) backslashes
+    /// included: unescaped, `\t` in `tdir` would be a tab and the file not found.
+    #[test]
+    fn javac_compiles_the_sources_an_argfile_names() {
+        if Command::new("javac").arg("-version").output().is_err() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!(
+            "rust-anything-javac-argfile-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("a b").join("tdir");
+        std::fs::create_dir_all(&src).unwrap();
+        let file = src.join("A.java");
+        std::fs::write(&file, "public class A {}\n").unwrap();
+        let argfile = root.join("sources");
+        std::fs::write(&argfile, javac_argfile(&[file])).unwrap();
+        let mut at = std::ffi::OsString::from("@");
+        at.push(&argfile);
+        let out = Command::new("javac")
+            .arg("-d")
+            .arg(root.join("out"))
+            .arg(at)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(root.join("out").join("A.class").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn missing_classes_spots_the_two_javac_errors_a_classpath_fixes() {

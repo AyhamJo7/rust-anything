@@ -1692,8 +1692,13 @@ fn loader_file(m: &Manifest, api: &codegen::PortApi) -> (String, String) {
 }
 
 /// A port function whose doc line does not name an export (`/// Port of \`Integer.toString\``)
-/// takes the name of the export it was generated for, matched by its Rust name.
+/// takes the name of the export it was generated for, matched by its Rust name. One that matches
+/// no export and has no doc name keeps its Rust name in Python and Ruby, whose callers write
+/// snake_case, instead of the camelCase default. Python's loader has `_names` of its own, so a
+/// helper named like one keeps the default there.
 pub fn match_export_names(m: &Manifest, api: &mut codegen::PortApi) {
+    let python = m.language == crate::lang::Lang::Python;
+    let snake = python || m.language == crate::lang::Lang::Ruby;
     for f in &mut api.functions {
         if m.exports.iter().any(|e| e.name == f.js_name) {
             continue;
@@ -1705,8 +1710,22 @@ pub fn match_export_names(m: &Manifest, api: &mut codegen::PortApi) {
             .find(|e| snake_case(&e.name).trim_start_matches("r#") == rust)
         {
             f.js_name = e.name.clone();
+        } else if snake
+            && !api.doc_named.contains(&f.rust_name)
+            && !(python && rust.starts_with('_'))
+        {
+            f.js_name = rust.to_string();
         }
     }
+}
+
+/// The Rust names of the port functions that match no export of the original.
+fn not_exports(m: &Manifest, api: &codegen::PortApi) -> Vec<String> {
+    api.functions
+        .iter()
+        .filter(|f| !m.exports.iter().any(|e| e.name == f.js_name))
+        .map(|f| f.rust_name.clone())
+        .collect()
 }
 
 /// What `refresh` rewrote.
@@ -1714,6 +1733,9 @@ pub fn match_export_names(m: &Manifest, api: &mut codegen::PortApi) {
 pub struct Refreshed {
     pub functions: Vec<String>,
     pub files: Vec<String>,
+    /// Bound functions that match no export of the original, by Rust name: a `pub` helper in
+    /// `port.rs` that is now part of the bridged API.
+    pub not_exports: Vec<String>,
 }
 
 /// Regenerates the binding layer (`lib.rs`, `index.cjs`, `js.rs`) from the signatures in
@@ -1735,6 +1757,7 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
         return Ok(Refreshed {
             functions: manifest.exports.iter().map(|f| f.name.clone()).collect(),
             files: files.into_iter().map(|(p, _)| p).collect(),
+            not_exports: Vec::new(),
         });
     }
     if manifest.kind == Kind::Ffi {
@@ -1758,6 +1781,7 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
         return Ok(Refreshed {
             functions: api.functions.iter().map(|f| f.js_name.clone()).collect(),
             files: files.into_iter().map(|(p, _)| p).collect(),
+            not_exports: not_exports(&manifest, &api),
         });
     }
     let port =
@@ -1806,6 +1830,7 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
             .chain(fns.classes.iter().map(|c| format!("class {}", c.js_name)))
             .collect(),
         files: files.into_iter().map(|(p, _)| p).collect(),
+        not_exports: not_exports(&manifest, &fns),
     })
 }
 
@@ -2124,6 +2149,18 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
         &defined.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
         &unit.id,
     )?;
+    if lang != crate::lang::Lang::Ts && !opts.as_json.is_empty() {
+        let tip = if lang == crate::lang::Lang::Python {
+            " The Python bridge already maps generic data to JSON values."
+        } else {
+            ""
+        };
+        bail!(
+            "--as-json is for TS/JS units. {wanted} is {} and uses {}.{tip}",
+            lang.name(),
+            Bridge::for_lang(lang).label()
+        );
+    }
     check_as_json(&opts.as_json, &type_params, &unit.id)?;
     if let Some(pair) = defined.windows(2).find(|w| w[0].0 == w[1].0) {
         bail!(
@@ -2913,6 +2950,48 @@ mod tests {
         );
         assert!(!out.exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bridge_refuses_as_json_for_python_units() {
+        let dir = crate::app::temp_dir("bridge-python-as-json").unwrap();
+        std::fs::write(
+            dir.join("gen.py"),
+            "from typing import TypeVar\nT = TypeVar('T')\n\
+             def first(xs: list[T]) -> T:\n    return xs[0]\n",
+        )
+        .unwrap();
+        let run = |as_json, keep| {
+            bridge(&Options {
+                root: &dir,
+                unit: "gen.py",
+                kind: None,
+                out: None,
+                name: None,
+                force: false,
+                lang: None,
+                keep,
+                batch: vec![],
+                allocator: Allocator::default(),
+                as_json,
+            })
+        };
+        let refused = run(vec!["T".into()], vec![]);
+        let bad_keep = run(vec!["T".into()], vec!["missing".into()]);
+        let wrote_rust = dir.join("rust").exists();
+        let default = run(vec![], vec![]);
+        let port = std::fs::read_to_string(dir.join("rust/gen-rs/src/port.rs"));
+        std::fs::remove_dir_all(dir).unwrap();
+
+        let err = format!("{:#}", refused.unwrap_err());
+        assert!(err.contains("--as-json is for TS/JS units"), "{err}");
+        assert!(err.contains("gen.py is Python"), "{err}");
+        assert!(err.contains("JSON values"), "{err}");
+        assert!(!wrote_rust);
+        let err = format!("{:#}", bad_keep.unwrap_err());
+        assert!(err.contains("--keep `missing`"), "{err}");
+        assert!(default.is_ok(), "{default:?}");
+        assert!(port.unwrap().contains("Vec<serde_json::Value>"));
     }
 
     #[test]

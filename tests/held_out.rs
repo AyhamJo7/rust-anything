@@ -212,6 +212,31 @@ fn a_port_that_matches_every_recorded_case_but_not_other_inputs_fails_gate() {
 }
 
 #[test]
+fn a_held_out_seed_with_the_check_off_is_refused_before_any_check() {
+    // Refused before the crate is read: no port, no node needed.
+    let dir = std::env::temp_dir().join(format!(
+        "rust-anything-held-out-seed-off-{}",
+        std::process::id()
+    ));
+    let err = gate::gate_with(
+        &dir,
+        &[],
+        &GateOptions {
+            held_out_cases: 0,
+            held_out_seed: Some(5),
+            ..GateOptions::default()
+        },
+    )
+    .expect_err("a seed with the check off must be refused");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("--held-out-seed") && msg.contains("--held-out-cases 0"),
+        "{msg}"
+    );
+    assert!(!dir.exists(), "nothing was written for a refused gate");
+}
+
+#[test]
 fn a_correct_port_passes_the_held_out_check_and_says_what_it_tried() {
     if !common::have("node") {
         return;

@@ -52,6 +52,11 @@ fn doctor_json_lists_every_check_with_a_fix_for_each_problem() {
     let mcp = checks.iter().find(|c| c["name"] == "mcp server").unwrap();
     assert_eq!(mcp["status"], "ok", "{mcp}");
     assert_eq!(out.status.success(), all_required_ok, "{report:#}");
+    assert_eq!(
+        report["ok"].as_bool(),
+        Some(all_required_ok),
+        "the top-level verdict follows the required checks: {report:#}"
+    );
     assert!(matches!(out.status.code(), Some(0 | 1)));
 }
 

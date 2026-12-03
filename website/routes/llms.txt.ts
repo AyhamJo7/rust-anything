@@ -2,7 +2,7 @@ import { defineHandler } from 'void'
 
 const BODY = `# Rust Anything
 
-> Rewrite an app in Rust one piece at a time, checked against the original at every step. Rust Anything records what the original code does (returns, errors, side effects, HTTP responses), then replays every recorded case against the Rust port. A port is switched on only when every case matches. Free and open source (MIT OR Apache-2.0). Works with Node.js/TypeScript, Python, C, Go, Ruby and Java; PHP, C#, Kotlin and PowerShell in preview.
+> Rewrite an app in Rust one piece at a time, checked against the original at every step. Rust Anything records what the original code does (returns, errors, side effects, HTTP responses), then replays every recorded case against the Rust port. A port is switched on only when every case matches. Free and open source (MIT OR Apache-2.0). Verified on real code in TypeScript/JavaScript, Python, Go, Ruby, Java, C, C# and PHP; tested on fixtures in Kotlin, PowerShell and Swift.
 
 ## Install
 

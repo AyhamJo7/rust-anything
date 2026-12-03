@@ -378,7 +378,32 @@ fn a_language_the_folder_lacks_is_an_error_not_an_empty_plan() {
     let err = analyze_lang(&mini, Lang::Python).unwrap_err().to_string();
     assert!(err.contains("no Python source files"), "{err}");
     assert!(err.contains("TypeScript/JavaScript"), "{err}");
+    // Issue #1206: one sentence, ending with the fix, and the mixed-folder note not repeated.
+    assert_eq!(err.matches("no Python source").count(), 1, "{err}");
+    assert!(err.ends_with(": drop --lang, or pass --lang ts"), "{err}");
+    // The hint is the value the CLI accepts, not the file extension: C# is `csharp`, not `cs`.
+    let csharp = analyze_lang(&mini, Lang::Csharp).unwrap_err().to_string();
+    assert!(csharp.ends_with("--lang ts"), "{csharp}");
+    let powershell = analyze_lang(&mini, Lang::Powershell)
+        .unwrap_err()
+        .to_string();
+    assert!(powershell.ends_with("--lang ts"), "{powershell}");
+    assert!(!err.contains("passing `--lang` picks another"), "{err}");
     assert!(analyze_lang(&mini, Lang::Ts).is_ok());
+    for (fixture, flag) in [
+        ("python", "python"),
+        ("csharp", "csharp"),
+        ("kotlin", "kotlin"),
+    ] {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
+        let err = analyze_lang(&dir, Lang::Go).unwrap_err().to_string();
+        assert!(
+            err.ends_with(&format!(": drop --lang, or pass --lang {flag}")),
+            "{err}"
+        );
+    }
 
     // A folder that is empty in its own detected language still gets its (empty) plan.
     let empty = std::env::temp_dir().join(format!("ra-lang-empty-{}", std::process::id()));
