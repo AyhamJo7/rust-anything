@@ -74,6 +74,174 @@ fn refresh_keeps_the_original_name_for_raw_rust_identifiers() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A crate for one source file, bridged in a scratch repository named `name`.
+fn bridged_file(name: &str, file: &str, source: &str) -> (common::Scratch, PathBuf) {
+    let root = common::Scratch::new(
+        std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id())),
+    );
+    std::fs::write(root.join(file), source).unwrap();
+    let dir = root.join("rust/mathx-rs");
+    bridge::bridge(&bridge::Options {
+        root: &root,
+        unit: file,
+        kind: None,
+        out: Some(dir.clone()),
+        name: None,
+        force: false,
+        keep: Vec::new(),
+        lang: None,
+        batch: Vec::new(),
+        as_json: Vec::new(),
+        allocator: Default::default(),
+    })
+    .unwrap();
+    (root, dir)
+}
+
+/// Adds a `pub fn` that matches no export of the original to the crate's `port.rs`.
+fn add_helper(dir: &Path) {
+    let port = dir.join("src/port.rs");
+    let source = std::fs::read_to_string(&port).unwrap();
+    std::fs::write(
+        &port,
+        source + "\npub fn helper_extra(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n",
+    )
+    .unwrap();
+}
+
+/// The MCP `refresh` tool's result for a crate.
+fn refresh_tool(dir: &Path) -> serde_json::Value {
+    let response = rust_anything::mcp::handle(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": "refresh", "arguments": { "crate": dir } },
+    }))
+    .unwrap();
+    assert_ne!(response["result"]["isError"], true, "{response}");
+    response["result"]["structuredContent"].clone()
+}
+
+#[test]
+fn refresh_keeps_the_rust_name_of_a_python_function_that_is_not_an_export_and_says_so() {
+    let (_root, dir) = bridged_file(
+        "not-an-export-py",
+        "mathx.py",
+        "def scale(x: float, k: float) -> float:\n    return x * k\n",
+    );
+    add_helper(&dir);
+
+    let out = common::cli().arg("refresh").arg(&dir).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    assert!(stdout.contains(" for scale, helper_extra\n"), "{stdout}");
+    assert!(
+        stdout.contains(
+            "`helper_extra` is not an export of `mathx.py` and is now part of the bridged API; \
+             make it private (`fn`) if it is a helper\n"
+        ),
+        "{stdout}"
+    );
+    let init = std::fs::read_to_string(dir.join("python/mathx_rs/__init__.py")).unwrap();
+    assert!(
+        init.contains("helper_extra = _native.helper_extra\n"),
+        "{init}"
+    );
+    assert!(!init.contains("helperExtra"), "{init}");
+    let refreshed = refresh_tool(&dir);
+    assert_eq!(
+        refreshed["not_exports"],
+        serde_json::json!(["helper_extra"]),
+        "{refreshed}"
+    );
+}
+
+#[test]
+fn refresh_keeps_the_doc_name_of_a_python_function_that_is_not_an_export() {
+    let (_root, dir) = bridged_file(
+        "doc-named-py",
+        "mathx.py",
+        "def scale(x: float, k: float) -> float:\n    return x * k\n",
+    );
+    let port = dir.join("src/port.rs");
+    let source = std::fs::read_to_string(&port).unwrap();
+    std::fs::write(
+        &port,
+        source
+            + "\n/// Port of `rescale`\npub fn rescale_it(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n\
+               \n/// Port of `widenIt`\npub fn widen_it(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n",
+    )
+    .unwrap();
+    let refreshed = refresh_tool(&dir);
+    assert_eq!(
+        refreshed["functions"],
+        serde_json::json!(["scale", "rescale", "widenIt"])
+    );
+    assert_eq!(
+        refreshed["not_exports"],
+        serde_json::json!(["rescale_it", "widen_it"])
+    );
+}
+
+#[test]
+fn refresh_does_not_let_a_python_helper_replace_a_name_the_loader_uses() {
+    let (_root, dir) = bridged_file(
+        "underscore-py",
+        "mathx.py",
+        "def scale(x: float, k: float) -> float:\n    return x * k\n",
+    );
+    let port = dir.join("src/port.rs");
+    let source = std::fs::read_to_string(&port).unwrap();
+    std::fs::write(
+        &port,
+        source
+            + "\npub fn _native(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n\
+               \npub fn helper_extra(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        refresh_tool(&dir)["functions"],
+        serde_json::json!(["scale", "Native", "helper_extra"])
+    );
+}
+
+#[test]
+fn refresh_names_a_function_that_is_not_an_export_in_snake_case_for_ruby_and_camel_case_for_ts() {
+    let (_root, dir) = bridged_file(
+        "not-an-export-rb",
+        "mathx.rb",
+        "module Mathx\n  # @param x [Integer]\n  # @return [Integer]\n  def self.scale(x)\n    x * 2\n  end\nend\n",
+    );
+    add_helper(&dir);
+    let refreshed = refresh_tool(&dir);
+    assert_eq!(
+        refreshed["functions"],
+        serde_json::json!(["scale", "helper_extra"])
+    );
+    assert_eq!(
+        refreshed["not_exports"],
+        serde_json::json!(["helper_extra"])
+    );
+    let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    assert!(
+        lib.contains(r#"define_module_function("helper_extra", "#),
+        "{lib}"
+    );
+
+    let dir = bridged("not-an-export-ts");
+    add_helper(&dir);
+    let refreshed = refresh_tool(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        refreshed["functions"],
+        serde_json::json!(["rangeOf", "words", "count", "helperExtra"])
+    );
+    assert_eq!(
+        refreshed["not_exports"],
+        serde_json::json!(["helper_extra"])
+    );
+}
+
 #[test]
 fn bridge_writes_a_crate_and_never_overwrites_it() {
     let dir = bridged("bridge");

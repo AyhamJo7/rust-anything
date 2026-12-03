@@ -96,8 +96,8 @@ enum Cmd {
         /// Rust, on all cores (what `profile` recommends for leaves called in loops).
         #[arg(long)]
         batch: Vec<String>,
-        /// Bridge a type parameter as JSON values (`--as-json T`) when the app only fills it
-        /// with data, instead of keeping the generic export in TS. Repeatable.
+        /// TS/JS units: bridge a type parameter as JSON values (`--as-json T`) when the app only
+        /// fills it with data, instead of keeping the generic export in TS. Repeatable.
         #[arg(long, value_name = "TYPE_PARAM")]
         as_json: Vec<String>,
         /// Global allocator for crates with batches: `mimalloc` (C; wasm keeps Rust's default)
@@ -801,7 +801,8 @@ enum AppCmd {
         /// Leave out the semantic-trap inputs.
         #[arg(long)]
         no_traps: bool,
-        /// Seconds before a run is killed (default 30).
+        /// Seconds before a run is killed. Saved with the cases and used by replay; a later record
+        /// keeps the saved one (30 seconds unless it was changed).
         #[arg(long)]
         timeout: Option<u64>,
         /// The app is a server: the command starts it, taking its port from PORT or `{port}`;
@@ -1577,6 +1578,15 @@ fn run() -> Result<ExitCode> {
                 r.files.join(", "),
                 r.functions.join(", ")
             );
+            if !r.not_exports.is_empty() {
+                let unit = bridge::Manifest::load(&crate_dir)?.unit;
+                for name in &r.not_exports {
+                    say!(
+                        "`{name}` is not an export of `{unit}` and is now part of the bridged API; \
+                         make it private (`fn`) if it is a helper"
+                    );
+                }
+            }
         }
         Cmd::Build {
             crate_dir,
@@ -1971,9 +1981,9 @@ fn run() -> Result<ExitCode> {
             force,
             json,
         } => {
-            // An unsupported crate gets the shadow-module error before any build or diff.
+            // An unsupported crate gets switching advice before any build or diff.
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            rust_anything::enable::supported(&manifest)?;
+            rust_anything::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = rust_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
             // The recording and the cheat guard first, as `gate` reads them: a switch-on must not
@@ -3020,6 +3030,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 );
                 for (title, list) in [
                     ("Changed upstream", &outcome.changed),
+                    ("Recording changed", &outcome.recording),
                     ("Port failures", &outcome.failing),
                 ] {
                     if !list.is_empty() {

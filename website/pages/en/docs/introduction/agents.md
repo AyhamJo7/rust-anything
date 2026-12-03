@@ -1,6 +1,6 @@
 ---
 title: Set up your agent
-description: rust-anything setup registers the MCP server and the workflow skill with Claude Code, Codex, Cursor and Gemini CLI.
+description: rust-anything setup registers the MCP server and the workflow skill with Claude Code, Codex, Cursor, Gemini CLI and OpenCode.
 ---
 
 # Set up your agent
@@ -19,6 +19,7 @@ rust-anything setup
 | Codex | MCP server in `~/.codex/config.toml`, skill in `~/.codex/skills/` |
 | Cursor | MCP server in `~/.cursor/mcp.json` |
 | Gemini CLI | MCP server in `~/.gemini/settings.json` |
+| OpenCode | MCP server in `~/.config/opencode/opencode.json`, skill in `~/.config/opencode/skills/` |
 | Any other MCP client | add `rust-anything mcp` as a stdio server by hand (below) |
 
 **Community integrations** (not maintained by Rust Anything): [dsh-rust-anything](https://github.com/lonyness/dsh-rust-anything) by [@lonyness](https://github.com/lonyness) runs Rust Anything inside DeepSeek Harness. It ships its own pinned copy of the engine (currently 3.3.0).
@@ -27,7 +28,7 @@ Before changing a file that exists, `setup` saves a copy beside it (`<file>.rust
 
 ## The MCP server
 
-`rust-anything mcp` serves every step as an MCP tool over stdio: `profile`, `analyze`, `bridge`, `refresh`, `record`, `build`, `diff`, `bench`, `shadow`, `gate`, and for a whole app `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift`. Every tool, its parameters and what it may touch: [MCP tools](/docs/reference/mcp-tools). The server also offers two prompts, `port_unit` and `port_whole_app`, built from the skill.
+`rust-anything mcp` serves every step as an MCP tool over stdio: `go`, `profile`, `analyze`, `bridge`, `refresh`, `record`, `build`, `diff`, `bench`, `shadow`, `gate`, `enable`, `disable`, `report`, `rules`, `fuzz`, `map`, `log`, `package` and `selftest`; for a whole app `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift` and `app_drift`; for the obligation registry `obligations`, `obligations_check` and `obligations_fallbacks`; and for a new app `new` and `spec_check`. Every tool, its parameters and what it may touch: [MCP tools](/docs/reference/mcp-tools). The server also offers two prompts, `port_unit` and `port_whole_app`, built from the skill.
 
 To add the MCP server to one project by hand instead:
 

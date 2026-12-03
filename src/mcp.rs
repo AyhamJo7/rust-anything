@@ -741,7 +741,7 @@ fn tool_schemas() -> Value {
                 "force": { "type": "boolean", "description": "Bridge a unit the plan marks blocked or keep." },
                 "keep": { "type": "array", "items": { "type": "string" }, "description": "Exports to keep in the source language: `name` or `name: reason`." },
                 "batch": { "type": "array", "items": { "type": "string" }, "description": "Batch classes, `function:param`: the function runs over many `param` values kept in Rust, on all cores, in one call. A `<Function>Index` struct in port.rs replaces the default per-item loop." },
-                "as_json": { "type": "array", "items": { "type": "string" }, "description": "Type parameters the app only fills with data (`T` in `paginate<T>(items: T[])`): bridged as JSON values instead of keeping the export in TS." },
+                "as_json": { "type": "array", "items": { "type": "string" }, "description": "TS/JS units: bridge type parameters the app only fills with data (`T` in `paginate<T>(items: T[])`) as JSON values instead of keeping the export in TS." },
                 "allocator": { "type": "string", "enum": ["mimalloc", "rusty_alloc"], "description": "Global allocator for crates with batches. mimalloc (default) is C and leaves wasm alone; rusty_alloc is pure Rust (no C compiler) and also serves wasm." },
                 "end_state": { "type": "string", "enum": ["replace", "bindings", "scaffold"], "description": "What the bindings are for once the port is done; ask the user before bridging. replace: the original is deleted after cut-over. bindings: callers keep importing it for good, so the bindings are public API. scaffold: the bindings are deleted at cut-over." },
             }, "required": ["root", "unit"] },
@@ -952,7 +952,7 @@ fn tool_schemas() -> Value {
                 "inputs": { "type": "string", "description": "JSONL of extra cases: {\"name\", \"args\": [...], \"stdin\", \"env\": {...}, \"files\": {path: text}, \"remove\": [paths]}; `remove` deletes paths from the `fresh` copy before the case runs." },
                 "normalize": { "type": "array", "items": { "type": "string" }, "description": "Normalizers: timestamps, uuids, key-order, or name=regex." },
                 "name": { "type": "string", "description": "Name the app is invoked by in its docs." },
-                "timeout": { "type": "integer", "description": "Seconds before a run is killed (default 30)." },
+                "timeout": { "type": "integer", "description": "Seconds before a run is killed. Saved with the cases and used by replay; a later record keeps the saved one (30 seconds unless it was changed)." },
                 "traps": { "type": "boolean", "description": "Add semantic-trap cases (default true)." },
                 "http": { "type": "boolean", "description": "The app is a server: `run` starts it (it takes its port from PORT or {port}); cases are requests from curl lines in its docs, `inputs` ({\"name\", \"method\", \"path\", \"headers\", \"body\" | \"body_base64\" | \"body_file\"}) and traps. Pass `false` to drop a saved server recording and record as a CLI again." },
                 "port": { "type": "integer", "description": "A port the server always listens on (implies http); 0 removes a saved fixed port." },
@@ -1041,7 +1041,7 @@ fn tool_schemas() -> Value {
         },
         {
             "name": "app_drift",
-            "description": "Check that the recording still describes the original and the port still matches: replays the original against rust/app-cases (cases it no longer matches changed upstream, listed in `changed`), lists examples in its docs that no case records (`new`), and replays the build (`failing`, each with a verdict: \"original changed, port still old\" or \"port regression\"). Writes rust/app-cases/drift-report.md and leaves replay-report.md as it was. For CLIs and servers; for units, `map` lists every port whose original changed (`changed_upstream`).",
+            "description": "Check that the recording still describes the original and the port still matches: replays the original against rust/app-cases (cases it no longer matches changed upstream, listed in `changed`; cases whose recording was edited, skipped or removed are listed apart in `recording`), lists examples in its docs that no case records (`new`), and replays the build (`failing`, each with a verdict: \"original changed, port still old\" or \"port regression\"). Writes rust/app-cases/drift-report.md and leaves replay-report.md as it was. For CLIs and servers; for units, `map` lists every port whose original changed (`changed_upstream`).",
             "inputSchema": { "type": "object", "properties": {
                 "repo": { "type": "string", "description": "Repository root." },
                 "build": { "type": "string", "description": "Build to check; defaults to rust/app, built with cargo, when it exists." },
@@ -1651,7 +1651,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 "`partial` cannot be combined with `only` or `force`"
             );
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            crate::enable::supported(&manifest)?;
+            crate::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = crate::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
             // The recording and the cheat guard first, as `gate` reads them.

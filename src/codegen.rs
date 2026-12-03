@@ -47,6 +47,8 @@ pub struct PortApi {
     pub structs: Vec<String>,
     /// The structs whose `impl` has a `pub fn rank` (an index that ranks by itself).
     pub ranked: Vec<String>,
+    /// The functions, by Rust name, that a `/// Port of` line names.
+    pub doc_named: Vec<String>,
     /// Whether `port.rs` mentions `serde_json` or `Value`.
     pub uses_json_value: bool,
 }
@@ -346,8 +348,14 @@ pub fn is_async(f: &ExportedFn) -> bool {
 /// documented `/// Port of class `Name``, with an `impl` holding `new` and its methods.
 pub fn parse_port(source: &str) -> PortApi {
     let lines: Vec<&str> = source.lines().collect();
+    let functions = functions_in(&lines, "");
     let mut api = PortApi {
-        functions: functions_in(&lines, ""),
+        doc_named: functions
+            .iter()
+            .filter(|(_, named)| *named)
+            .map(|(f, _)| f.rust_name.clone())
+            .collect(),
+        functions: functions.into_iter().map(|(f, _)| f).collect(),
         classes: Vec::new(),
         structs: lines
             .iter()
@@ -403,7 +411,7 @@ pub fn parse_port(source: &str) -> PortApi {
         let block = &lines[start + 1..end];
         let mut constructor = None;
         let mut methods = Vec::new();
-        for f in functions_in(block, "    ") {
+        for (f, _) in functions_in(block, "    ") {
             if f.rust_name == "new" {
                 constructor = Some(f);
             } else {
@@ -509,8 +517,8 @@ fn doc_name(before: &[&str], prefix: &str) -> Option<String> {
 }
 
 /// `pub fn` items at one indentation level. In an `impl`, `Port of `Class.method`` names the
-/// method `method`.
-fn functions_in(lines: &[&str], indent: &str) -> Vec<PortFn> {
+/// method `method`. Each comes with whether such a line names it.
+fn functions_in(lines: &[&str], indent: &str) -> Vec<(PortFn, bool)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -533,8 +541,9 @@ fn functions_in(lines: &[&str], indent: &str) -> Vec<PortFn> {
         }
         let js_name = doc_name(&lines[..i], "Port of `")
             .map(|n| n.rsplit('.').next().unwrap_or(&n).to_string());
+        let named = js_name.is_some();
         if let Some(f) = parse_signature(&signature, is_async, js_name) {
-            out.push(f);
+            out.push((f, named));
         }
         i = j + 1;
     }

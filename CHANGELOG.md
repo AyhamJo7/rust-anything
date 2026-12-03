@@ -6,6 +6,67 @@
   starting a process, such a listener could stay open after the check, so the server then started
   on that port failed with `Address already in use`, or a client got `Connection reset by peer`
   (#1239).
+- `analyze` no longer reports "Hash iteration order" for a Python set that is tested where it
+  is written (`c in {'a', 'b'}`, `c not in set(x)`): no code can see its order. A set held by a
+  name is reported as before (#1235).
+- `bridge --as-json` explains its TS/JS scope when used on another language. The CLI and MCP help
+  name that scope as well (#1201, #1226 by @Plastic-time).
+- `app drift` lists a case whose recording was edited, marked skipped or removed under "Recording
+  changed" (verdict `recording edited`, `recording skipped` or `recording removed`, and `recording`
+  in `--json`), not as "original changed": it says to record again or restore the files, and
+  `drifted` stays true (#1258 by @jakalijey).
+- When cases do not answer, `app record` says "The 1 that did is written" for one case, and says
+  "the cases recorded before were kept" only when the folder had a recording before this run
+  (#1259 by @jakalijey).
+- `app record --timeout` help and the MCP `app_record` tool say the timeout is saved with the cases
+  and kept by a later record, 30 seconds unless it was changed, instead of "default 30" (#1251 by
+  @jakalijey).
+- `doctor --json` has a top-level `"ok"` that matches the exit code, and the text verdict names the
+  required checks that failed (`Something required is missing: Claude Code mcp, Claude Code skill.`)
+  instead of listing cargo, the MCP server and agent setup whichever one failed (#1262 by @jakalijey).
+- `gate` refuses `--held-out-seed` together with `--held-out-cases 0` before running any check
+  (the MCP `gate` tool too), instead of passing and ignoring the seed, and `--held-out-cases 0`
+  says the check is off once, in its `held-out` row, not also in a note above the table (#1250 by
+  @jakalijey).
+- The website's Coverage and Gate pages say `record` measures lines for Python too, and that gate's
+  `coverage` check fails for an export with no recorded case unless it is waived; the line count
+  stays information only (#1263 by @jakalijey).
+- The website's agent setup and quick start pages name OpenCode with the other four agents, the
+  "Works with" table has an OpenCode row, and the MCP server paragraph names every tool
+  `rust-anything mcp` lists, which `tests/skill.rs` now checks (#1264 by @jakalijey).
+- `llms.txt` and the "What is rust-anything" page name all eleven languages, split into Verified
+  and Tested as the README does, with no "preview", and the page lists OpenCode with the other
+  agents (#1266 by @jakalijey).
+- Java `record`, `diff` and the other commands that compile the driver pass javac the source
+  files in an argument file instead of on the command line, so a project with hundreds of
+  sources no longer fails on Windows with `os error 206` (#1292 by @jakalijey).
+- `diff` no longer calls a library stale on a file system that keeps only whole seconds (a crate
+  on a Windows drive under WSL): a library dated on a whole second is compared with the sources
+  by seconds, so the `Cargo.lock` its build wrote earlier in that second is not newer (#1293 by
+  @jakalijey).
+- Java: a string with a lone UTF-16 surrogate (such as `substring` cutting an emoji in half) is
+  now written as `{"$utf16": [code units]}`, as the other languages do, and the driver accepts
+  that marker as a `String` argument. Before, the driver wrote `\ud83d` on its own, which a strict
+  JSON reader refuses, so `record` ended with `unexpected end of hex escape` and `diff` and
+  `gate` could not read the recording back. This covers a `String`, a `char`, and values inside
+  lists and maps (Kotlin and Android use the same driver). An exception message and a map key
+  stay text, with a lone surrogate replaced by U+FFFD. A recording made before this change still
+  holds the old escapes: record it again (#1291).
+- Ruby: a crate bridged without `--batch` passes `gate`'s clippy check. The generated `src/lib.rs`
+  imported magnus's `Object` and `method`, which only the batch classes use, so clippy with
+  `-D warnings` failed on `unused imports: Object and method` in generated code the port's author
+  cannot edit. They are now imported only when the crate has a batch class (found porting the
+  `text` gem's `soundex.rb` and `levenshtein.rb`, by @cfreyes7).
+- Ruby: `bridge` no longer stops with "`soundex` is defined twice" on a module that declares
+  `module_function :soundex` and then `module_function :soundex_str`. A `module_function` call
+  now matches the symbols it names exactly, `?`, `!` and `=` suffixes and operator names
+  included (`:save!` names `save!`, not `save`; `:+` and `:[]=` stay listed); before,
+  `:soundex_str` also matched `soundex` as a substring, so the export was listed twice (found
+  porting the `text` gem's `soundex.rb`, by @cfreyes7).
+- The Claude directory copy of the plugin (`directory/`) no longer tells Claude to add the local MCP
+  server (`rust-anything mcp`, `rust-anything setup`), which the directory refuses for plugins
+  that are not from a Verified organization. It uses the CLI only; the plugin in `plugin/` keeps
+  the MCP server. A test keeps the two skills the same apart from that paragraph.
 - `book/`: *Rust for Everyone*, a free beginner Rust book, as Markdown in 15 languages (English and 14 draft
   translations), licensed CC BY 4.0. It is not part of the crate or the npm package (`exclude` in `Cargo.toml`).
 - `app record --normalize name=regex` refuses, before it runs the app, a pattern that matches the
@@ -13,13 +74,22 @@
   name of a built-in normalizer (`timestamps=x`). Before, the pattern was saved as given and
   matched at every position, so every output was recorded with `[..]` between its characters and
   the original failed its own recording (#1205, #1220 by @Alkhanizi-hashem).
+- `enable` points to the generated wrapper for PHP, C# and Swift and gives the same manual switching
+  advice as `shadow` (#1195, #1227 by @Plastic-time).
 - `rules` and every agent prompt now read a rule in `RULES.md` whole when it was written by hand:
   an indented line under a bullet continues it, `* ` bullets count like `- `, and whitespace is
   collapsed as `--add` collapses it. Before, a wrapped rule was cut at its first line, a `* `
   rule was dropped, and `--add` of a rule written with two spaces added it a second time
   (#1192, #1225 by @ifaizk5).
+- `analyze --lang` for a language the folder lacks says so once and ends with the fix, such as
+  `drop --lang, or pass --lang ts`, with the `--lang` value of the language it found. Before, it
+  repeated the mixed-folder warning, whose advice was to pass `--lang` (#1206, #1229 by
+  @XiaoBinGan).
 - `app front-door` names the folder it read as a library when it finds no exports. It shows how to
   record a CLI or server first and asks library users to check the root folder (#1194, #1222 by
+  @Plastic-time).
+- The English language overview lists all eleven supported languages. The PHP and C# pages
+  describe unit bridges and the overview lists the verified runs for both (#1196, #1230 by
   @Plastic-time).
 - A `known-diffs.jsonl` that is not UTF-8, such as the UTF-16 file Windows PowerShell 5's `>` and
   `Out-File` write, now stops `diff`, `gate`, `enable`, `card` and `report` with an error that
@@ -28,9 +98,20 @@
 - The MCP `bridge` tool describes the generated bindings for every supported language. Its `unit`
   description and `bridge --help` also mention bridging a single source file (#1199, #1223 by
   @Plastic-time).
+- `refresh` prints a line for each `pub fn` in `port.rs` that matches no export of the original,
+  since it is now part of the bridged API: "`helper_extra` is not an export of `mathx.py` and is
+  now part of the bridged API; make it private (`fn`) if it is a helper". The MCP `refresh` result
+  lists them in `not_exports`. In a Python or Ruby crate such a function keeps its Rust name,
+  `helper_extra`. Before, it was bound as `helperExtra`, a name no Python or Ruby caller writes,
+  and showed up only in the "Regenerated ... for ..." list (#1200, #1232 by @og-orca).
 - `docs/STATUS.md`, `CONTRIBUTING.md` and the site's PHP and C# pages say the macOS CI job
   installs and requires PHP, .NET and Kotlin, so their tests run in CI there and skip on Linux and
   Windows. Before, they said no CI job installed them (#1209, #1219 by @Alkhanizi-hashem).
+- The risk guide under `analyze` words "Division and modulo" and "Number semantics" for the
+  language analyzed: the floor fix is for Python and Ruby only, and C# `decimal`, PHP `/` and
+  Python bitwise operators get their own advice. Before, every language read Python's `//` advice
+  and the JS number advice, so a Go user who followed it broke a port that was right (#1197 by
+  @og-orca).
 - The contributor guide lists every integration suite. A test checks the list for missing entries
   (#1193, #1224 by @Plastic-time).
 - `gate`'s `size` check can allow one unit more than 3x the original's lines, with a reason a

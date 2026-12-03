@@ -1664,6 +1664,12 @@ pub fn gate_with(
     node_args: &[String],
     opts: &GateOptions,
 ) -> Result<GateOutcome> {
+    // A seed replays held-out inputs that `--held-out-cases 0` turns off: refuse the pair before
+    // any check runs, so a seed left in a script never passes for a replay that did not happen.
+    anyhow::ensure!(
+        !(opts.held_out_cases == 0 && opts.held_out_seed.is_some()),
+        "--held-out-seed replays held-out inputs, and --held-out-cases 0 turns them off: drop one"
+    );
     let stamp = crate::state::Stamp::new(crate_dir, "gate");
     let mut outcome = run(crate_dir, node_args, opts)?;
     let repo = crate::rules::repo_of(crate_dir);
@@ -2077,13 +2083,6 @@ fn run(crate_dir: &Path, node_args: &[String], opts: &GateOptions) -> Result<Gat
                     && d.missing.is_empty()
                     && d.batches.iter().all(crate::batch_check::BatchDiff::ok)
                 {
-                    if opts.held_out_cases == 0 {
-                        notes.push(
-                            "held-out check off with --held-out-cases 0: only the recorded cases \
-                             were checked"
-                                .into(),
-                        );
-                    }
                     // The held-out check takes a while: show what is known first.
                     emit(crate_dir, &checks, &mut sent);
                     let mut used = Vec::new();

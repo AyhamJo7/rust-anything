@@ -173,7 +173,21 @@ public final class RustAnythingJson {
         if (v == null) {
             out.append("null");
         } else if (v instanceof CharSequence || v instanceof Character) {
-            quote(out, v.toString());
+            String s = v.toString();
+            if (hasLoneSurrogate(s)) {
+                // JSON text cannot carry a lone half (a strict reader rejects "\ud83d" on its own),
+                // so the string goes as its UTF-16 code units, as the other languages do.
+                out.append("{\"$utf16\":[");
+                for (int i = 0; i < s.length(); i++) {
+                    if (i > 0) {
+                        out.append(',');
+                    }
+                    out.append((int) s.charAt(i));
+                }
+                out.append("]}");
+            } else {
+                quote(out, s);
+            }
         } else if (v instanceof Double || v instanceof Float) {
             double d = ((Number) v).doubleValue();
             if (Double.isNaN(d)) {
@@ -199,7 +213,8 @@ public final class RustAnythingJson {
                     out.append(',');
                 }
                 first = false;
-                quote(out, String.valueOf(e.getKey()));
+                // A key cannot be a {"$utf16": ...} object: a lone half in it becomes U+FFFD.
+                quote(out, message(String.valueOf(e.getKey())));
                 out.append(':');
                 write(out, e.getValue());
             }
@@ -226,6 +241,55 @@ public final class RustAnythingJson {
             quote(out, v.getClass().getName());
             out.append('}');
         }
+    }
+
+    /** An error message as JSON text can hold it: a lone surrogate becomes U+FFFD. */
+    public static String message(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                sb.append(c).append(s.charAt(++i));
+            } else {
+                sb.append(Character.isSurrogate(c) ? (char) 0xFFFD : c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean hasLoneSurrogate(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                i++;
+            } else if (Character.isSurrogate(c)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The string a {"$utf16": [code units]} marker stands for, or null when v is not one. */
+    private static String utf16(Object v) {
+        if (!(v instanceof Map) || !((Map<?, ?>) v).containsKey("$utf16")) {
+            return null;
+        }
+        Object units = ((Map<?, ?>) v).get("$utf16");
+        if (((Map<?, ?>) v).size() != 1 || !(units instanceof List)) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Object u : (List<?>) units) {
+            if (!(u instanceof Long || u instanceof Integer)) {
+                return null;
+            }
+            long unit = ((Number) u).longValue();
+            if (unit < 0 || unit > 0xffff) {
+                return null;
+            }
+            sb.append((char) unit);
+        }
+        return sb.toString();
     }
 
     private static void quote(StringBuilder out, String s) {
@@ -369,6 +433,10 @@ public final class RustAnythingJson {
             return null;
         }
         if (c == String.class || c == CharSequence.class) {
+            String units = utf16(v);
+            if (units != null) {
+                return units;
+            }
             if (!(v instanceof String)) {
                 throw new Mismatch("not a string");
             }
@@ -841,10 +909,10 @@ public final class RustAnythingDriver {
             out.put("ok", RustAnythingJson.parse(RustAnythingJson.write(result)));
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
-            out.put("error", String.valueOf(cause.getMessage()));
+            out.put("error", RustAnythingJson.message(String.valueOf(cause.getMessage())));
             out.put("error_type", cause.getClass().getSimpleName());
         } catch (ReflectiveOperationException e) {
-            out.put("error", e.toString());
+            out.put("error", RustAnythingJson.message(e.toString()));
             out.put("error_type", "ReflectiveOperationException");
         } catch (StackOverflowError e) {
             out.put("error", "stack overflow");

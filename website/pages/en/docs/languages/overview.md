@@ -1,17 +1,17 @@
 ---
 title: Languages
-description: TypeScript/JavaScript, Python, C, Go, Ruby and Java, with PHP and C# in preview. The unit, the bridge and the recorder for each.
+description: The unit, bridge and recorder for TypeScript/JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell and Swift.
 ---
 
 # Languages
 
-Six languages go through the whole loop: Node.js (TypeScript/JavaScript), Python, C, Go, Ruby and Java. PHP and C# are in preview: `analyze` and whole apps today, unit bridges next.
+rust-anything bridges units and records behavior for TypeScript/JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell and Swift.
 
 <!-- include: docs/languages.md#languages -->
 
 ## Status per language
 
-| Language | Status | Last real run |
+| Language | Status | Run or fixture |
 | --- | --- | --- |
 | [TypeScript/JavaScript](/docs/languages/typescript) | Verified | json-server, Fuse.js, vercel/ms, x18n's `packages/core` |
 | [Python](/docs/languages/python) | Verified | `colorsys.py` from CPython 3.13: 2,400/2,400 |
@@ -19,7 +19,10 @@ Six languages go through the whole loop: Node.js (TypeScript/JavaScript), Python
 | [Ruby](/docs/languages/ruby) | Verified | `shellwords.rb` from Ruby 3.3: 1,617/1,617 |
 | [Java](/docs/languages/java) | Verified | JDK 21 behind a facade: 4,492/4,492 |
 | [C](/docs/languages/c) | Verified | glibc behind a facade: 1,859/1,859 after dropping one undefined-behavior case |
-| [PHP](/docs/languages/php) | Preview | `analyze` and whole apps only |
-| [C#](/docs/languages/csharp) | Preview | `analyze` and whole apps only |
+| Kotlin | Tested | Gradle unit fixture |
+| [PHP](/docs/languages/php) | Verified | PEAR `XML_Util` 1.4.5: 1,838/1,838, gate passes |
+| [C#](/docs/languages/csharp) | Verified | Google.Protobuf 3.29.0 `CodedOutputStream.ComputeSize.cs`: 2,941/2,941, gate passes |
+| PowerShell | Tested | `.psm1` module fixture |
+| Swift | Tested | SwiftPM unit fixture |
 
 The full table, with the commands, is on the [Status](/docs/project/status) page.

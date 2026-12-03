@@ -264,6 +264,46 @@ fn app_record_and_front_door_help_name_servers_and_libraries_like_the_mcp_tools(
 }
 
 #[test]
+fn bridge_as_json_scope_agrees_in_help_and_for_a_c_source_file() {
+    let help = common::cli().args(["bridge", "--help"]).output().unwrap();
+    assert!(help.status.success(), "{help:?}");
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(
+        help.contains("TS/JS units: bridge a type parameter"),
+        "{help}"
+    );
+
+    let bridge = tools()
+        .into_iter()
+        .find(|tool| tool["name"] == "bridge")
+        .unwrap();
+    let description = bridge["inputSchema"]["properties"]["as_json"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(description.starts_with("TS/JS units:"), "{description}");
+
+    let dir = common::Scratch::new(std::env::temp_dir().join(format!(
+        "rust-anything-bridge-as-json-c-{}",
+        std::process::id()
+    )));
+    std::fs::write(
+        dir.0.join("sum.c"),
+        "int add(int a, int b) { return a + b; }\n",
+    )
+    .unwrap();
+    let result = common::cli()
+        .args(["bridge", ".", "sum.c", "--as-json", "T"])
+        .current_dir(&dir.0)
+        .output()
+        .unwrap();
+    assert!(!result.status.success(), "{result:?}");
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert!(error.contains("--as-json is for TS/JS units"), "{error}");
+    assert!(error.contains("C ABI"), "{error}");
+    assert!(!dir.0.join("rust").exists());
+}
+
+#[test]
 fn replay_timeout_says_its_default_is_the_one_record_saved() {
     // Replay falls back to the timeout `app record` saved, not to a fixed 30 seconds.
     let out = common::cli()

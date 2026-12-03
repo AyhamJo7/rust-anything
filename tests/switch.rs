@@ -673,6 +673,85 @@ fn disable_after_enable_only_a_multibyte_name_restores_the_file() {
 }
 
 #[test]
+fn enable_on_a_crate_without_shadow_names_the_generated_wrapper() {
+    let fixtures = [
+        (
+            "sum.php",
+            "<?php\nfunction add(int $a, int $b): int { return $a + $b; }\n",
+            "php/sum_rs.php",
+            "require",
+        ),
+        (
+            "Sum.cs",
+            "public static class Sum { public static int Add(int a, int b) => a + b; }\n",
+            "cs/SumRs.cs",
+            "compile",
+        ),
+        (
+            "sum.swift",
+            "public func add(_ a: Int, _ b: Int) -> Int { a + b }\n",
+            "swift/SumRs.swift",
+            "compile",
+        ),
+    ];
+
+    for (unit, source, wrapper, verb) in fixtures {
+        let project = common::Scratch::new(std::env::temp_dir().join(format!(
+            "rust-anything-switch-wrapper-{}-{unit}",
+            std::process::id()
+        )));
+        std::fs::write(project.0.join(unit), source).unwrap();
+        let dir = project.0.join("custom port");
+        bridge::bridge(&bridge::Options {
+            root: &project.0,
+            unit,
+            kind: None,
+            out: Some(dir.clone()),
+            name: Some("sum-rs".into()),
+            force: false,
+            keep: vec![],
+            lang: None,
+            batch: vec![],
+            as_json: vec![],
+            allocator: Default::default(),
+        })
+        .unwrap();
+
+        let expected = dir.canonical().unwrap().join(wrapper);
+        assert!(expected.is_file(), "missing {}", expected.display());
+        let enable = common::cli().arg("enable").arg(&dir).output().unwrap();
+        let shadow = common::cli().arg("shadow").arg(&dir).output().unwrap();
+        assert!(!enable.status.success(), "{enable:?}");
+        assert!(!shadow.status.success(), "{shadow:?}");
+        let advice = format!("{verb} {}", expected.display());
+        let enabled = String::from_utf8(enable.stderr).unwrap();
+        assert!(enabled.contains(&advice), "{unit}: {enabled}");
+        assert_eq!(enabled, String::from_utf8(shadow.stderr).unwrap());
+
+        let library = enable::enable(&dir).unwrap_err().to_string();
+        assert!(library.contains(&advice), "{unit}: {library}");
+        let manifest = bridge::Manifest::load(&dir).unwrap();
+        let old_api = enable::supported(&manifest).unwrap_err().to_string();
+        assert!(
+            old_api.contains("use the shadow module"),
+            "{unit}: {old_api}"
+        );
+
+        let response = rust_anything::mcp::handle(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "enable", "arguments": { "crate": dir } },
+        }))
+        .unwrap();
+        let result = &response["result"];
+        assert_eq!(result["isError"], true, "{response}");
+        let message = result["content"][0]["text"].as_str().unwrap();
+        assert!(message.contains(&advice), "{unit}: {message}");
+    }
+}
+
+#[test]
 fn enable_on_a_go_crate_says_use_the_shadow_module_before_any_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/go");
     let dir = std::env::temp_dir().join(format!(

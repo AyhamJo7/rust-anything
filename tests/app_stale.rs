@@ -366,6 +366,31 @@ fn a_recorded_case_whose_input_times_out_now_fails_the_recording_and_stays() {
     assert_eq!(replayed.total, 2, "{:?}", replayed.failures);
 }
 
+#[test]
+fn a_first_recording_with_a_case_that_times_out_says_what_it_wrote() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let repo = repo("timeout-first");
+    std::fs::write(
+        repo.join("cli.py"),
+        "import sys, time\nif sys.argv[1] == 'slow':\n    time.sleep(5)\nprint(sys.argv[1])\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("in.jsonl"),
+        "{\"name\":\"fast\",\"args\":[\"fast\"]}\n{\"name\":\"slow\",\"args\":[\"slow\"]}\n",
+    )
+    .unwrap();
+    let run = [python.to_string(), "cli.py".to_string()];
+    let err = record_within(&repo, &run, false, Some(1)).unwrap_err();
+    std::fs::remove_dir_all(&repo).unwrap();
+    let msg = format!("{err}");
+    assert!(msg.contains("1 of 2 cases did not answer"), "{msg}");
+    assert!(msg.contains("The 1 that did is written."), "{msg}");
+    assert!(!msg.contains("recorded before"), "{msg}");
+}
+
 fn lifted_test_path(repo: &Path) -> PathBuf {
     let app = repo.join("rust/app");
     std::fs::create_dir_all(app.join("tests")).unwrap();

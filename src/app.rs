@@ -3186,27 +3186,40 @@ fn original_runtime(repo: &Path, run: &[String]) -> BTreeMap<String, String> {
 /// kept either way).
 const ALLOW_DROPPED_ENV: &str = "RUST_ANYTHING_ALLOW_DROPPED";
 
-/// Why a recording cannot stand: cases that did not answer, or none that did.
-pub(crate) fn recording_dropped(outcome: &RecordOutcome) -> Option<String> {
+/// Why a recording cannot stand: cases that did not answer, or none that did. `had_recording`:
+/// the folder held cases from an earlier record, which stay; on a first recording there are none
+/// to mention.
+pub(crate) fn recording_dropped(outcome: &RecordOutcome, had_recording: bool) -> Option<String> {
     if std::env::var_os(ALLOW_DROPPED_ENV).is_some_and(|v| !v.is_empty() && v != "0") {
         return None;
     }
     if outcome.cases == 0 {
         return Some(format!(
-            "recorded 0 cases ({} did not answer: {}); the cases recorded before were kept. Fix the app or the inputs and record again",
+            "recorded 0 cases ({} did not answer: {}){}. Fix the app or the inputs and record again",
             outcome.timed_out.len(),
-            outcome.timed_out.join(", ")
+            outcome.timed_out.join(", "),
+            if had_recording {
+                "; the cases recorded before were kept"
+            } else {
+                ""
+            }
         ));
     }
     if outcome.timed_out.is_empty() {
         return None;
     }
     Some(format!(
-        "{} of {} cases did not answer (timed out or no response) and were not recorded: {}. The {} that did are written, and the cases recorded before were kept. Fix the app or the inputs and record again, or set {ALLOW_DROPPED_ENV}=1 to accept the smaller recording",
+        "{} of {} cases did not answer (timed out or no response) and were not recorded: {}. The {} that did {} written{}. Fix the app or the inputs and record again, or set {ALLOW_DROPPED_ENV}=1 to accept the smaller recording",
         outcome.timed_out.len(),
         outcome.timed_out.len() + outcome.cases,
         outcome.timed_out.join(", "),
-        outcome.cases
+        outcome.cases,
+        if outcome.cases == 1 { "is" } else { "are" },
+        if had_recording {
+            ", and the cases recorded before were kept"
+        } else {
+            ""
+        }
     ))
 }
 
@@ -3226,7 +3239,10 @@ fn update_recorded_cases(
     outcome: &mut RecordOutcome,
 ) -> Result<Option<String>> {
     let previous = previous.filter(|old| old.http.is_some() == config.http.is_some());
-    let dropped = recording_dropped(outcome);
+    let dropped = recording_dropped(
+        outcome,
+        previous.is_some_and(|old| !old.recorded.is_empty()),
+    );
     let stale_from = previous.filter(|_| dropped.is_none());
     drop_stale(
         outcome,

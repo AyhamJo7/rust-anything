@@ -286,7 +286,7 @@ fn render(out: &mut String, r: &Report, title: &str) -> std::fmt::Result {
             "- **{}** ({:?}): {}",
             risk.title(),
             risk.severity(),
-            risk.guidance()
+            risk.guidance_for(r.language)
         )?;
     }
     Ok(())
@@ -354,6 +354,8 @@ fn status_label(status: Status) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{count, markdown};
+    use crate::lang::Lang;
+    use crate::risks::Risk;
 
     #[test]
     fn one_is_singular_and_everything_else_plural() {
@@ -383,5 +385,150 @@ mod tests {
         );
         assert!(guide.contains("- **Exceptions**"), "{guide}");
         assert!(!guide.contains("JS"), "{guide}");
+    }
+
+    fn risk_guide(files: &[(&str, &str)], lang: Lang) -> String {
+        let root = crate::app::temp_dir("risk-guide").unwrap();
+        for (name, body) in files {
+            std::fs::write(root.join(name), body).unwrap();
+        }
+        let report = crate::analyze::analyze_lang(&root, lang).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        let plan = markdown(&report, "text");
+        let (_, guide) = plan.split_once("## Risk guide\n").unwrap();
+        guide.to_string()
+    }
+
+    fn entry<'a>(guide: &'a str, title: &str) -> &'a str {
+        guide
+            .lines()
+            .find(|l| l.starts_with(&format!("- **{title}**")))
+            .unwrap_or_else(|| panic!("no {title} in {guide}"))
+    }
+
+    const GO_DIV: &str =
+        "package app\n\nfunc Div(a, b int) (int, error) {\n\treturn a / b, nil\n}\n";
+    const PY_DIV: &str = "def half(a: int, b: int) -> int:\n    return a // b\n";
+
+    #[test]
+    fn go_division_guide_says_truncate_and_leaves_out_python_floor_division() {
+        let guide = risk_guide(
+            &[("go.mod", "module x\n\ngo 1.22\n"), ("a.go", GO_DIV)],
+            Lang::Go,
+        );
+        let division = entry(&guide, "Division and modulo");
+        assert!(division.contains("truncate"), "{division}");
+        assert!(division.contains("`wrapping_div`"), "{division}");
+        assert!(!division.contains("//"), "{division}");
+        assert!(!division.contains("floor toward"), "{division}");
+        assert!(!division.contains("Python"), "{division}");
+    }
+
+    #[test]
+    fn python_division_guide_keeps_the_floor_fix() {
+        let guide = risk_guide(&[("a.py", PY_DIV)], Lang::Python);
+        let division = entry(&guide, "Division and modulo");
+        assert!(
+            division.contains("Python integer `//` and `%` floor"),
+            "{division}"
+        );
+        assert!(division.contains("(a < 0) != (b < 0)"), "{division}");
+        assert!(!division.contains("Ruby"), "{division}");
+    }
+
+    #[test]
+    fn a_folder_with_go_and_python_gets_the_guide_of_the_language_analyzed() {
+        let files = [
+            ("go.mod", "module x\n\ngo 1.22\n"),
+            ("a.go", GO_DIV),
+            ("a.py", PY_DIV),
+        ];
+        let go = risk_guide(&files, Lang::Go);
+        let python = risk_guide(&files, Lang::Python);
+        assert!(!entry(&go, "Division and modulo").contains("//"), "{go}");
+        assert!(
+            entry(&python, "Division and modulo").contains("`//`"),
+            "{python}"
+        );
+    }
+
+    #[test]
+    fn csharp_decimal_guide_leaves_out_javascript_number_advice() {
+        let guide = risk_guide(
+            &[(
+                "Money.cs",
+                "public static class Money\n{\n    public static decimal Double(decimal d) => d * 2;\n}\n",
+            )],
+            Lang::Csharp,
+        );
+        let number = entry(&guide, "Number semantics");
+        assert!(number.contains("`decimal`"), "{number}");
+        for js in ["parseInt", "toFixed", "Math.round", "js::", "JS numbers"] {
+            assert!(!number.contains(js), "{js} in {number}");
+        }
+    }
+
+    #[test]
+    fn number_guide_names_the_language_that_raised_it() {
+        let py = risk_guide(
+            &[("a.py", "def mask(a: int) -> int:\n    return a & 255\n")],
+            Lang::Python,
+        );
+        let number = entry(&py, "Number semantics");
+        assert!(number.contains("Python ints have no width"), "{number}");
+        assert!(!number.contains("parseInt"), "{number}");
+
+        let php = risk_guide(
+            &[(
+                "a.php",
+                "<?php\nfunction half($a, $b) { return $a / $b; }\n",
+            )],
+            Lang::Php,
+        );
+        let number = entry(&php, "Number semantics");
+        assert!(number.contains("`7 / 2` is `3.5`"), "{number}");
+        assert!(!number.contains("toFixed"), "{number}");
+
+        let ts = risk_guide(
+            &[("a.ts", "export const n = (s: string) => parseInt(s);\n")],
+            Lang::Ts,
+        );
+        assert!(
+            entry(&ts, "Number semantics").contains("js::number_to_string"),
+            "{ts}"
+        );
+    }
+
+    #[test]
+    fn every_division_language_gets_text_for_its_own_semantics() {
+        for lang in [Lang::Python, Lang::Ruby] {
+            let text = Risk::DivisionSemantics.guidance_for(lang);
+            assert!(text.contains("floor toward negative infinity"), "{text}");
+            assert!(text.contains(lang.name()), "{text}");
+        }
+        for lang in [
+            Lang::C,
+            Lang::Go,
+            Lang::Java,
+            Lang::Kotlin,
+            Lang::Csharp,
+            Lang::Php,
+        ] {
+            let text = Risk::DivisionSemantics.guidance_for(lang);
+            assert!(text.starts_with(lang.name()), "{text}");
+            assert!(text.contains("truncate toward zero"), "{text}");
+            assert!(
+                !text.contains("//") && !text.contains("floor toward"),
+                "{text}"
+            );
+        }
+        for lang in [Lang::Go, Lang::Java, Lang::Kotlin, Lang::Csharp] {
+            let text = Risk::DivisionSemantics.guidance_for(lang);
+            assert!(text.contains("at the source's width"), "{text}");
+        }
+        let php = Risk::DivisionSemantics.guidance_for(Lang::Php);
+        assert!(php.contains("then use `wrapping_rem`"), "{php}");
+        let neutral = Risk::DivisionSemantics.guidance_for(Lang::Swift);
+        assert_eq!(neutral, Risk::DivisionSemantics.guidance());
     }
 }
