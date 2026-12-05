@@ -250,7 +250,7 @@ Read-only.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `repo` | string | yes | Repository root. |
+| `repo` | string | yes | Repository root, or a crate folder made by `bridge`. |
 | `crates` | string[] |  | Folders with crates kept outside the repository. |
 
 ## Read the audit log

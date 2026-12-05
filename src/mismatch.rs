@@ -340,11 +340,16 @@ pub fn locate_value(expected: &Value, actual: &Value) -> At {
     }
     let (e_ok, a_ok) = (expected.get("ok"), actual.get("ok"));
     let (e_err, a_err) = (expected.get("error"), actual.get("error"));
+    let matching_panic = expected.get("panic").is_some()
+        && actual
+            .get("panic")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.contains("Rust panic:"));
     // The result agrees: the call differed in what it did besides returning.
     let result_agrees = match (e_ok, a_ok, e_err, a_err) {
         (Some(e), Some(a), _, _) => e == a,
         (_, _, Some(_), Some(_)) => true,
-        _ => false,
+        _ => matching_panic,
     };
     if result_agrees {
         let mut reordered = None;
