@@ -941,7 +941,7 @@ enum AppCmd {
         /// PORT and `{port}`.
         #[arg(long)]
         port: Option<u16>,
-        /// Replay only this case, by the name the report gives it (a library: only this unit).
+        /// Replay this case (a library: only this unit). HTTP flow cases include all earlier cases.
         /// The fast, repeatable loop for fixing one mismatch.
         #[arg(long)]
         case: Option<String>,

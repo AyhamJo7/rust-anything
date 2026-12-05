@@ -6,11 +6,17 @@
   passed general JSON values, so most cases only recorded the original throwing. A port that
   returns `Option` for a `Uint8Array | null` function now returns `null`, not `undefined`
   (#1663).
+- HTTP recordings can opt into response bindings: capture a generated resource ID and use it
+  in later request paths. Response references check that later requests reached the same resource;
+  replaying one flow case includes its preceding state changes. Existing recordings are unchanged
+  (#1299 by @shiroha777777).
 - MCP: `bridge`, `refresh` and `enable` are marked open-world (`openWorldHint: true`) with a note
   saying what they run: `bridge` and `refresh` run rustfmt (and gofmt for a Go crate) on the
   generated code, and `enable` runs cargo and loads the built module. A client that approves
-  closed-world or non-destructive tools on its own now asks before `bridge` and `refresh` too,
-  as it already did for `build` and `shadow`. The `go` description now says accepted known differences stop it at `mismatch`, and that a parenthesised "(run `rust-anything record` first)" is what marks a missing recording. `docs/tools.md` says the same (#1645 by @XiaoBinGan).
+  closed-world or non-destructive tools on its own now asks before `bridge` and `refresh` too, as it
+  already did for `build` and `shadow`. The `go` description now says accepted known differences
+  stop it at `mismatch`, and that a parenthesised "(run `rust-anything record` first)" is what marks
+  a missing recording. `docs/tools.md` says the same (#1645 by @XiaoBinGan).
 - C bridge: the link note goes on with the crate folder's own separator, so an `--out` given as
   `rust\add` or an extended-length `\\?\C:\...` path names files Windows can open (follow-up to
   #1643).
