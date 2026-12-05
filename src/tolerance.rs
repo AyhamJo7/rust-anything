@@ -39,14 +39,15 @@ pub(crate) fn near(e: f64, a: f64, tolerance: f64) -> bool {
 }
 
 /// The float a value holds: a JSON float, or `{"$float": "1.0"}`, which the Python driver
-/// writes for a float with a whole value to keep it apart from the int `1`.
+/// writes for a float with a whole value to keep it apart from the int `1`. Any other text
+/// under that key is a dictionary of the original's own.
 fn as_float(value: &Value) -> Option<f64> {
     match value {
         Value::Number(n) if n.is_f64() => n.as_f64(),
         Value::Object(o) if o.len() == 1 => {
-            // "inf" parses too, and `near` calls an infinity close to everything.
             let float: f64 = o.get("$float")?.as_str()?.parse().ok()?;
-            float.is_finite().then_some(float)
+            // False for "inf" and "nan" too, and `near` calls an infinity close to everything.
+            (float.fract() == 0.0).then_some(float)
         }
         _ => None,
     }
@@ -230,6 +231,7 @@ mod tests {
         let one = json!({"$float": "1.0"});
         assert!(values_close(&one, &json!(0.9999999999999999), t));
         assert!(values_close(&one, &json!(1.0), t));
+        assert!(!values_close(&json!({"$float": "0.5"}), &json!(0.5), t));
         assert!(values_close(&json!([1.0000000000000002]), &json!([one]), t));
         assert!(values_close(
             &json!({"$float": "4503599627370496.0"}),
