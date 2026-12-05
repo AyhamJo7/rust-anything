@@ -240,25 +240,34 @@ fn has_float_operand(node: Node) -> bool {
 }
 
 /// `"a" + s`, and `s + "/" + t`, whose left side is such a join: strings cannot overflow.
-/// Walked with a list, not recursion: generated code can chain thousands of additions.
-fn is_string_join(node: Node, source: &str) -> bool {
-    let mut sides = vec![node];
-    while let Some(side) = sides.pop() {
-        match side.kind() {
-            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal" => {
-                return true;
-            }
+/// Walked with a list, not recursion, and each node is answered once in `joins`: generated code
+/// can chain thousands of additions.
+fn is_string_join(node: Node, source: &str, joins: &mut HashMap<usize, bool>) -> bool {
+    let mut pending = vec![(node, false)];
+    while let Some((side, sides_read)) = pending.pop() {
+        if joins.contains_key(&side.id()) {
+            continue;
+        }
+        let joined = match side.kind() {
+            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal" => true,
             "additive_expression"
                 if side
                     .child_by_field_name("op")
                     .is_some_and(|op| text(op, source) == "+") =>
             {
-                sides.extend(operands(side));
+                if !sides_read {
+                    // Back after both sides have their answer.
+                    pending.push((side, true));
+                    pending.extend(operands(side).map(|s| (s, false)));
+                    continue;
+                }
+                operands(side).any(|s| joins.get(&s.id()) == Some(&true))
             }
-            _ => {}
-        }
+            _ => false,
+        };
+        joins.insert(side.id(), joined);
     }
-    false
+    joins.get(&node.id()) == Some(&true)
 }
 
 pub fn scan(source: &str) -> FileFacts {
@@ -279,6 +288,7 @@ pub fn scan(source: &str) -> FileFacts {
             .or_default()
             .push(syntax::line(node))
     };
+    let mut joins = HashMap::new();
     syntax::walk(root, |node| match node.kind() {
         "import_declaration" => {
             let Some(module) = named_children(node)
@@ -319,7 +329,7 @@ pub fn scan(source: &str) -> FileFacts {
                 .map_or("", |o| text(o, source));
             if matches!(op, "+" | "-" | "*" | "/" | "%")
                 && !has_float_operand(node)
-                && !is_string_join(node, source)
+                && !is_string_join(node, source, &mut joins)
             {
                 add(&mut facts, Risk::SwiftTraps, node);
             }
@@ -963,6 +973,21 @@ extension S { func more() {} }
             Some("func shout(word w: String) -> String")
         );
         assert_eq!(out[1].params[0].name, "w");
+    }
+
+    #[test]
+    fn a_long_chain_of_additions_is_read_once() {
+        let terms = 20_000;
+        let source = format!(
+            "func total(a: Int) -> Int {{ return a{} }}",
+            " + a".repeat(terms)
+        );
+        let started = std::time::Instant::now();
+        let facts = scan(&source);
+        assert_eq!(facts.risks[&Risk::SwiftTraps].len(), terms);
+        // Reading the chain once takes well under a second; once per `+` takes minutes.
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
     }
 
     #[test]
