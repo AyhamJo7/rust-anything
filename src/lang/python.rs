@@ -369,6 +369,14 @@ fn normalized_name(name: &str) -> String {
 
 // ---- scanning --------------------------------------------------------------------------------
 
+/// The names `from module import *` binds that `scan` reads the environment or the machine by.
+const READ_BY_NAME: [(&str, &str); 4] = [
+    ("os", "environ"),
+    ("os.path", "expanduser"),
+    ("pathlib", "Path"),
+    ("socket", "gethostname"),
+];
+
 /// Local names of imported modules and functions, to the dotted name they have in their module:
 /// `import re as regex` gives `regex` -> `re`; `from re import sub as s` gives `s` -> `re.sub`.
 fn import_aliases(root: Node, source: &str) -> HashMap<String, String> {
@@ -397,12 +405,15 @@ fn import_aliases(root: Node, source: &str) -> HashMap<String, String> {
             if module.starts_with('.') {
                 return;
             }
-            if module == "os"
-                && named_children(node)
-                    .iter()
-                    .any(|c| c.kind() == "wildcard_import")
+            if named_children(node)
+                .iter()
+                .any(|c| c.kind() == "wildcard_import")
             {
-                out.insert("environ".to_string(), "os.environ".to_string());
+                for (from, name) in READ_BY_NAME {
+                    if module == from {
+                        out.insert(name.to_string(), format!("{from}.{name}"));
+                    }
+                }
             }
             let mut cursor = node.walk();
             for name in node.children_by_field_name("name", &mut cursor) {
@@ -437,13 +448,14 @@ fn resolve_alias(callee: &str, aliases: &HashMap<String, String>) -> String {
 }
 
 /// A use of `os.environ`: written out, or by the name it was imported as. The import itself, an
-/// attribute that is only called `environ` (`request.environ`) and a keyword's label are not uses.
+/// attribute that is only called `environ` (`request.environ`) and a keyword's label, in a call or a
+/// `case` pattern, are not uses.
 fn is_environ(node: Node, source: &str, aliases: &HashMap<String, String>) -> bool {
     if resolve_alias(text(node, source), aliases) != "os.environ" {
         return false;
     }
     node.parent().is_none_or(|p| match p.kind() {
-        "dotted_name" | "aliased_import" => false,
+        "dotted_name" | "aliased_import" | "keyword_pattern" => false,
         "attribute" => p.child_by_field_name("attribute") != Some(node),
         "keyword_argument" => p.child_by_field_name("name") != Some(node),
         _ => true,
@@ -2510,12 +2522,25 @@ mod tests {
             let facts = scan(code);
             assert!(facts.risks.contains_key(risk), "{code}: {:?}", facts.risks);
         }
+        for code in [
+            "from pathlib import *\ndef f():\n    return Path.home()\n",
+            "from os.path import *\ndef f(p):\n    return expanduser(p)\n",
+            "from socket import *\ndef f():\n    return gethostname()\n",
+        ] {
+            let facts = scan(code);
+            assert!(
+                facts.risks.contains_key(&Risk::SharedState),
+                "{code}: {:?}",
+                facts.risks
+            );
+        }
         // An attribute or a local that is only called `environ` is not the environment.
         for code in [
             "def f(request):\n    return request.environ['PATH_INFO']\n",
             "def f(environ):\n    return environ['PATH_INFO']\n",
             "import os\ndef f(p):\n    return os.path.join(p, 'a')\n",
             "from os import environ\ndef f(r):\n    return r.render(environ={})\n",
+            "from os import environ\ndef f(r):\n    match r:\n        case Request(environ=v):\n            return v\n",
         ] {
             let facts = scan(code);
             assert!(
