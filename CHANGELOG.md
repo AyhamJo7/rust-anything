@@ -25,7 +25,7 @@
   passed general JSON values, so most cases only recorded the original throwing. A type of your own
   named `Uint8Array` (a Python dataclass, say) keeps its own shape. For a `Uint8Array | null`
   return, an effectful port, or one returning a native `Option` such as `Option<String>`, now gives
-  `null`, not `undefined` (#1663).
+  `null`, not `undefined` (#1663, #1701, #1708 by @AyhamJo7).
 - CLI: `-V --json` and `--json -V` now print the same version and schemas as `--version --json`
   (#1664).
 - `map --write` (also with `--check`) refuses a folder with nothing to map (no source of a
