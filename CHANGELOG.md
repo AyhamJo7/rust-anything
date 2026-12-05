@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- TS/JS: `record` and `fuzz` generate byte arrays for a `Uint8Array` parameter. Before, they
+  passed general JSON values, so most cases only recorded the original throwing (#1663).
 - PHP: `realpath(`, `posix_getpid(`, `posix_getppid(`, `posix_getuid(`, `posix_geteuid(`,
   `posix_getgid(`, `posix_getlogin(`, `posix_uname(`, `getmygid(` and `date_default_timezone_get(`
   count as reading the environment, like `getmypid(` and `php_uname(`, so `bridge` keeps a function

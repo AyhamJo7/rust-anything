@@ -68,7 +68,7 @@ pub fn resolve(name: &str, args: &[Shape], types: &[LocalType]) -> Shape {
             other => other.clone(),
         },
         ("int", []) => Shape::Int,
-        ("pybytes", []) => Shape::Bytes,
+        ("pybytes" | "Uint8Array", []) => Shape::Bytes,
         ("pypath", []) => Shape::Path,
         _ => match types.iter().find(|t| t.name == name) {
             Some(t) if t.alias => parse(&t.text),
@@ -230,5 +230,6 @@ mod tests {
             resolve("Partial", &[parse("{ a: string }")], &types),
             Shape::Object(vec![("a".into(), true, Shape::Str)], None)
         );
+        assert_eq!(resolve("Uint8Array", &[], &types), Shape::Bytes);
     }
 }
