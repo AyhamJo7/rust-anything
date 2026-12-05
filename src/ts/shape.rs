@@ -68,7 +68,9 @@ pub fn resolve(name: &str, args: &[Shape], types: &[LocalType]) -> Shape {
             other => other.clone(),
         },
         ("int", []) => Shape::Int,
-        ("pybytes" | "Uint8Array", []) => Shape::Bytes,
+        ("pybytes", []) => Shape::Bytes,
+        // A type of that name in scope (a Python dataclass, say) is not the typed array.
+        ("Uint8Array", []) if types.iter().all(|t| t.name != name) => Shape::Bytes,
         ("pypath", []) => Shape::Path,
         _ => match types.iter().find(|t| t.name == name) {
             Some(t) if t.alias => parse(&t.text),
@@ -231,5 +233,13 @@ mod tests {
             Shape::Object(vec![("a".into(), true, Shape::Str)], None)
         );
         assert_eq!(resolve("Uint8Array", &[], &types), Shape::Bytes);
+        let own = super::super::exports::local_types(
+            "m.ts",
+            "export interface Uint8Array { token: string }\n",
+        );
+        assert_eq!(
+            resolve("Uint8Array", &[], &own),
+            Shape::Object(vec![("token".into(), false, Shape::Str)], None)
+        );
     }
 }
