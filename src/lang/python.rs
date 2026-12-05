@@ -397,6 +397,13 @@ fn import_aliases(root: Node, source: &str) -> HashMap<String, String> {
             if module.starts_with('.') {
                 return;
             }
+            if module == "os"
+                && named_children(node)
+                    .iter()
+                    .any(|c| c.kind() == "wildcard_import")
+            {
+                out.insert("environ".to_string(), "os.environ".to_string());
+            }
             let mut cursor = node.walk();
             for name in node.children_by_field_name("name", &mut cursor) {
                 let (orig, local) = match name.kind() {
@@ -427,6 +434,20 @@ fn resolve_alias(callee: &str, aliases: &HashMap<String, String>) -> String {
         Some(full) => format!("{full}.{rest}"),
         None => callee.to_string(),
     }
+}
+
+/// A use of `os.environ`: written out, or by the name it was imported as. The import itself, an
+/// attribute that is only called `environ` (`request.environ`) and a keyword's label are not uses.
+fn is_environ(node: Node, source: &str, aliases: &HashMap<String, String>) -> bool {
+    if resolve_alias(text(node, source), aliases) != "os.environ" {
+        return false;
+    }
+    node.parent().is_none_or(|p| match p.kind() {
+        "dotted_name" | "aliased_import" => false,
+        "attribute" => p.child_by_field_name("attribute") != Some(node),
+        "keyword_argument" => p.child_by_field_name("name") != Some(node),
+        _ => true,
+    })
 }
 
 /// A set written as the last operand of `in` or `not in` is gone once it has answered, so its order
@@ -570,7 +591,9 @@ pub fn scan(source: &str) -> FileFacts {
                         None => add(&mut facts, Risk::DynamicRegex, node),
                     }
                 }
-                "os.getenv" | "os.environ.get" | "os.getcwd" | "getenv" => {
+                // `os.environ` itself is read below, however it is used.
+                "os.getenv" | "os.getcwd" | "getenv" | "os.path.expanduser"
+                | "pathlib.Path.home" | "pathlib.Path.cwd" | "socket.gethostname" => {
                     add(&mut facts, Risk::SharedState, node)
                 }
                 _ if callee.ends_with(".find")
@@ -617,6 +640,9 @@ pub fn scan(source: &str) -> FileFacts {
             add(&mut facts, Risk::ArrayParameters, node)
         }
         "global_statement" => add(&mut facts, Risk::SharedState, node),
+        "attribute" | "identifier" if is_environ(node, source, &aliases) => {
+            add(&mut facts, Risk::SharedState, node)
+        }
         "raise_statement" | "try_statement" => add(&mut facts, Risk::Exceptions, node),
         "yield" => add(&mut facts, Risk::Generators, node),
         "await" => add(&mut facts, Risk::Async, node),
@@ -2427,10 +2453,76 @@ mod tests {
                 "counter = 0\ndef f():\n    global counter\n    counter += 1\n    return counter\n",
                 Risk::SharedState,
             ),
+            (
+                "import os\ndef f():\n    return os.environ['HOME']\n",
+                Risk::SharedState,
+            ),
+            (
+                "import os as o\ndef f():\n    return o.environ['HOME']\n",
+                Risk::SharedState,
+            ),
+            (
+                "from os import environ\ndef f():\n    return environ['HOME']\n",
+                Risk::SharedState,
+            ),
+            (
+                "from os import environ as env\ndef f():\n    return env.get('HOME')\n",
+                Risk::SharedState,
+            ),
+            (
+                "from os import *\ndef f():\n    return environ['HOME']\n",
+                Risk::SharedState,
+            ),
+            (
+                "import os\ndef f():\n    return 'HOME' in os.environ\n",
+                Risk::SharedState,
+            ),
+            (
+                "from pathlib import Path\ndef f():\n    return Path.home()\n",
+                Risk::SharedState,
+            ),
+            (
+                "from pathlib import Path\ndef f():\n    return Path.cwd()\n",
+                Risk::SharedState,
+            ),
+            (
+                "import pathlib\ndef f():\n    return pathlib.Path.home()\n",
+                Risk::SharedState,
+            ),
+            (
+                "import os\ndef f(p):\n    return os.path.expanduser(p)\n",
+                Risk::SharedState,
+            ),
+            (
+                "from os.path import expanduser\ndef f(p):\n    return expanduser(p)\n",
+                Risk::SharedState,
+            ),
+            (
+                "import socket\ndef f():\n    return socket.gethostname()\n",
+                Risk::SharedState,
+            ),
+            (
+                "import socket as s\ndef f():\n    return s.gethostname()\n",
+                Risk::SharedState,
+            ),
         ];
         for (code, risk) in cases {
             let facts = scan(code);
             assert!(facts.risks.contains_key(risk), "{code}: {:?}", facts.risks);
+        }
+        // An attribute or a local that is only called `environ` is not the environment.
+        for code in [
+            "def f(request):\n    return request.environ['PATH_INFO']\n",
+            "def f(environ):\n    return environ['PATH_INFO']\n",
+            "import os\ndef f(p):\n    return os.path.join(p, 'a')\n",
+            "from os import environ\ndef f(r):\n    return r.render(environ={})\n",
+        ] {
+            let facts = scan(code);
+            assert!(
+                !facts.risks.contains_key(&Risk::SharedState),
+                "{code}: {:?}",
+                facts.risks
+            );
         }
         // `re.escape` and the method on a result are not patterns.
         let facts = scan(

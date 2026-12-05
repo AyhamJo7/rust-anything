@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Python: `analyze` lists "State outside the arguments" for any use of `os.environ`, and for
+  `Path.home`, `Path.cwd`, `os.path.expanduser` and `socket.gethostname`, however they were
+  imported. `bridge` already kept such functions in Python, while `analyze` could call the unit
+  ready with readiness 100 (#1453 by @AyhamJo7).
 - `docs/faq.md`, `docs/STATUS.md`, `docs/languages.md`, their Tamil copies and the skill's Swift
   notes (`languages/swift.md`) no longer list `bench` among what Swift lacks: `bench` has timed
   Swift crates since #1052. The Swift row of `docs/STATUS.md` names `bench` among what was tested in
