@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Swift: `analyze` no longer counts a string join (`"a" + name`, `dir + "/" + file`) or
+  arithmetic with a float literal (`x / 2.0`) as a runtime trap, since neither can trap, so such
+  a unit's readiness no longer drops for them (#1454 by @AyhamJo7).
 - `docs/faq.md`, `docs/STATUS.md`, `docs/languages.md`, their Tamil copies and the skill's Swift
   notes (`languages/swift.md`) no longer list `bench` among what Swift lacks: `bench` has timed
   Swift crates since #1052. The Swift row of `docs/STATUS.md` names `bench` among what was tested in

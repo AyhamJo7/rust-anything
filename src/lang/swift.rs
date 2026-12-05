@@ -227,6 +227,40 @@ const GRAPHEME_MEMBERS: &[&str] = &[
     "utf16",
 ];
 
+/// The two sides of an arithmetic expression.
+fn operands(node: Node) -> impl Iterator<Item = Node> {
+    ["lhs", "rhs"]
+        .into_iter()
+        .filter_map(move |side| node.child_by_field_name(side))
+}
+
+/// `x / 2.0`: a `Double` result is infinity or NaN where an `Int` would trap.
+fn has_float_operand(node: Node) -> bool {
+    operands(node).any(|side| side.kind() == "real_literal")
+}
+
+/// `"a" + s`, and `s + "/" + t`, whose left side is such a join: strings cannot overflow.
+/// Walked with a list, not recursion: generated code can chain thousands of additions.
+fn is_string_join(node: Node, source: &str) -> bool {
+    let mut sides = vec![node];
+    while let Some(side) = sides.pop() {
+        match side.kind() {
+            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal" => {
+                return true;
+            }
+            "additive_expression"
+                if side
+                    .child_by_field_name("op")
+                    .is_some_and(|op| text(op, source) == "+") =>
+            {
+                sides.extend(operands(side));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub fn scan(source: &str) -> FileFacts {
     let mut facts = FileFacts {
         loc: syntax::loc(source, crate::lang::Lang::Swift),
@@ -283,7 +317,10 @@ pub fn scan(source: &str) -> FileFacts {
             let op = node
                 .child_by_field_name("op")
                 .map_or("", |o| text(o, source));
-            if matches!(op, "+" | "-" | "*" | "/" | "%") {
+            if matches!(op, "+" | "-" | "*" | "/" | "%")
+                && !has_float_operand(node)
+                && !is_string_join(node, source)
+            {
                 add(&mut facts, Risk::SwiftTraps, node);
             }
         }
@@ -954,6 +991,35 @@ extension S { func more() {} }
             "{:?}",
             not.risks
         );
+        let traps = |body: &str| {
+            let facts = scan(&format!(
+                "func h(a: Int, b: Int, s: String, x: Double) {{\n    {body}\n}}\n"
+            ));
+            assert_eq!(facts.parse_errors, 0, "{body}");
+            facts.risks.contains_key(&Risk::SwiftTraps)
+        };
+        for body in [
+            "return \"a\" + s + \"b\"",
+            "return s + \"/\" + s",
+            "return \"\\(a)\" + s",
+            "return #\"a\"# + s",
+            "return \"\"\"\n    a\n    \"\"\" + s",
+            "return x / 2.0",
+            "return x * 0.5",
+            "return 1.5 - x",
+        ] {
+            assert!(!traps(body), "{body}");
+        }
+        for body in [
+            "return a + 1",
+            "return a / b",
+            "return a % b",
+            "return a * b + 1",
+            "return s.count + \"a\".count",
+            "return \"n=\" + String(a + b)",
+        ] {
+            assert!(traps(body), "{body}");
+        }
     }
 
     #[test]
