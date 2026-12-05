@@ -38,6 +38,20 @@ pub(crate) fn near(e: f64, a: f64, tolerance: f64) -> bool {
     (e - a).abs() <= tolerance * e.abs().max(a.abs()).max(1.0)
 }
 
+/// The float a value holds: a JSON float, or `{"$float": "1.0"}`, which the Python driver
+/// writes for a float with a whole value to keep it apart from the int `1`.
+fn as_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) if n.is_f64() => n.as_f64(),
+        Value::Object(o) if o.len() == 1 => {
+            // "inf" parses too, and `near` calls an infinity close to everything.
+            let float: f64 = o.get("$float")?.as_str()?.parse().ok()?;
+            float.is_finite().then_some(float)
+        }
+        _ => None,
+    }
+}
+
 /// JSON results: numbers within the tolerance, everything else equal.
 pub fn values_close(expected: &Value, actual: &Value, tolerance: f64) -> bool {
     values_close_with_order(expected, actual, tolerance, true)
@@ -49,6 +63,9 @@ fn values_close_with_order(
     tolerance: f64,
     ignore_key_order: bool,
 ) -> bool {
+    if let (Some(x), Some(y)) = (as_float(expected), as_float(actual)) {
+        return expected == actual || (x != y && near(x, y, tolerance));
+    }
     match (expected, actual) {
         (Value::Number(e), Value::Number(a)) => {
             if e == a {
@@ -210,6 +227,25 @@ mod tests {
         ));
         assert!(!values_close(&json!([1.0]), &json!([1.0, 2.0]), t));
         assert!(values_close(&json!(1e300), &json!(1.0000000000001e300), t));
+        let one = json!({"$float": "1.0"});
+        assert!(values_close(&one, &json!(0.9999999999999999), t));
+        assert!(values_close(&json!([1.0000000000000002]), &json!([one]), t));
+        assert!(values_close(
+            &json!({"$float": "4503599627370496.0"}),
+            &json!({"$float": "4503599627370497.0"}),
+            t
+        ));
+        assert!(!values_close(&one, &json!(1.5), t));
+        assert!(!values_close(&json!({"$float": "inf"}), &json!(1.5), t));
+        assert!(
+            !values_close(&json!({"$float": "3.0"}), &json!(3), t),
+            "formatting, not rounding"
+        );
+        assert!(!values_close(
+            &json!({"$float": "1000000000000.0"}),
+            &json!(1_000_000_000_001_i64),
+            t
+        ));
     }
 
     #[test]

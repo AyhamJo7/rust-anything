@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `--float-tolerance` compares a float with a whole value, which Python records as
+  `{"$float": "1.0"}`, like any other float. Before, `1.0` against `0.9999999999999999` failed
+  while `0.6000000000000001` against `0.6` passed (#1669).
 - PHP: `realpath(`, `posix_getpid(`, `posix_getppid(`, `posix_getuid(`, `posix_geteuid(`,
   `posix_getgid(`, `posix_getlogin(`, `posix_uname(`, `getmygid(` and `date_default_timezone_get(`
   count as reading the environment, like `getmypid(` and `php_uname(`, so `bridge` keeps a function
