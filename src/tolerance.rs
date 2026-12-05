@@ -177,7 +177,25 @@ pub fn apply(
 ) -> crate::harness::DiffOutcome {
     let before = outcome.mismatches.len();
     outcome.mismatches.retain(|m| {
-        !values_close_with_order(&m["expected"], &m["actual"], tolerance, ignore_key_order)
+        let expected = &m["expected"];
+        let actual = &m["actual"];
+        if let Some(panic) = actual.get("panic").and_then(Value::as_str) {
+            // Go's driver matches panics at the Go boundary without comparing the message.
+            if panic.contains("Rust panic:") {
+                return true;
+            }
+            if let Some(message) = expected.get("panic").filter(|value| value.is_string()) {
+                let mut comparable = actual.clone();
+                comparable["panic"] = message.clone();
+                return !values_close_with_order(
+                    expected,
+                    &comparable,
+                    tolerance,
+                    ignore_key_order,
+                );
+            }
+        }
+        !values_close_with_order(expected, actual, tolerance, ignore_key_order)
     });
     let forgiven = before - outcome.mismatches.len();
     outcome.passed += forgiven;
@@ -289,6 +307,31 @@ mod tests {
         let out = apply(outcome, 1e-9, true);
         assert_eq!((out.passed, out.failed, out.mismatches.len()), (3, 1, 1));
         assert_eq!(out.mismatches[0]["args"], json!([3]));
+    }
+
+    #[test]
+    fn go_panic_effects_can_match_within_tolerance_but_rust_panics_cannot() {
+        let outcome = crate::harness::DiffOutcome {
+            total: 4,
+            failed: 4,
+            mismatches: vec![
+                json!({"expected": {"panic": "original", "args_after": [[1.25]]},
+                       "actual": {"panic": "port", "args_after": [[1.2500000001]]}}),
+                json!({"expected": {"panic": "original", "args_after": [[1.25]]},
+                       "actual": {"panic": "port", "args_after": [[1.26]]}}),
+                json!({"expected": {"panic": "Rust panic: port"},
+                       "actual": {"panic": "Rust panic: port"}}),
+                json!({"expected": {"panic": "original", "stdout": "text"},
+                       "actual": {"panic": "port", "stdout": ""}}),
+            ],
+            ..Default::default()
+        };
+        let out = apply(outcome, 1e-9, true);
+        assert_eq!((out.passed, out.failed), (1, 3));
+        assert_eq!(out.mismatches[0]["actual"]["args_after"], json!([[1.26]]));
+        assert_eq!(out.mismatches[0]["actual"]["panic"], "port");
+        assert_eq!(out.mismatches[1]["actual"]["panic"], "Rust panic: port");
+        assert_eq!(out.mismatches[2]["actual"]["stdout"], "");
     }
 
     #[test]

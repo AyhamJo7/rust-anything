@@ -94,6 +94,9 @@ they also compare what it did besides returning:
   compares such a case by return value only and says so (`legacy recording: N of M cases hold no
   post-call state ...`). Record again to compare both.
 
+For Go, record again if existing cases include panics. Older recordings of those calls could
+omit argument changes and stdout even when marked `"post": true`.
+
 How a port does it. `bridge` gives a parameter the body changes in place a `&mut` type in
 `port.rs` (`xs: &mut Vec<f64>`), and a function that prints an extra `stdout: &mut String`; the
 port changes the first as the original does and writes what the original prints to the second.

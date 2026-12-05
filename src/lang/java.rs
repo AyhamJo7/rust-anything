@@ -471,7 +471,54 @@ fn java_to_ts_inner(t: &str, in_param: bool) -> Result<String, String> {
         "Stream" | "Iterator" | "IntStream" => {
             return Err(format!("uses `{head}`, a lazy sequence"));
         }
+        "BigDecimal" | "BigInteger" if jdk_math(qualified) => {
+            return Err(jdk_value(head));
+        }
         other => return Err(super::uses_class(other)),
+    })
+}
+
+/// Why a method that takes or returns `java.math.BigDecimal` or `BigInteger` stays in Java. The
+/// value is immutable and owns no app state, so unlike [`super::uses_class`] the reason is not
+/// passed on to callers: a seam that hands the value over as its `toString()` text (which
+/// `new BigDecimal(String)` reads back with the same scale) can be bridged.
+pub const JDK_VALUE_PREFIX: &str = "uses `java.math.";
+
+fn jdk_value(head: &str) -> String {
+    format!(
+        "{JDK_VALUE_PREFIX}{head}`, an immutable JDK value: bridge a `public static` seam that takes and \
+         returns its `toString()` text"
+    )
+}
+
+/// Whether a `BigDecimal` or `BigInteger` is the JDK's: unqualified, or under `java.math`.
+/// `com.acme.BigDecimal` is the project's own class.
+fn jdk_math(qualified: &str) -> bool {
+    match qualified.rsplit_once('.') {
+        Some((package, _)) => package == "java.math",
+        None => true,
+    }
+}
+
+/// Records `reason` as the method's blocker. The first reason wins, except that one callers
+/// inherit (a project class, state) replaces a JDK value reason, which they do not.
+fn keep_reason(blocker: &mut Option<String>, reason: String) {
+    match blocker {
+        None => *blocker = Some(reason),
+        Some(b) if b.starts_with(JDK_VALUE_PREFIX) && super::holds_state(&reason) => *b = reason,
+        Some(_) => {}
+    }
+}
+
+/// Whether `source` imports a class named `name` from a package other than `java.math`
+/// (`import com.acme.BigDecimal;`), so the bare name is the project's class.
+fn imports_own_class(source: &str, name: &str) -> bool {
+    source.lines().any(|line| {
+        line.trim()
+            .strip_prefix("import ")
+            .and_then(|rest| rest.trim().strip_suffix(';'))
+            .and_then(|path| path.trim().rsplit_once('.'))
+            .is_some_and(|(package, class)| class == name && package != "java.math")
     })
 }
 
@@ -618,7 +665,7 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
                         _ => continue,
                     };
                     let ts_type = java_to_ts_param(&ty).unwrap_or_else(|reason| {
-                        blocker.get_or_insert(reason);
+                        keep_reason(&mut blocker, reason);
                         "unknown".into()
                     });
                     signature.push(format!("{ty} {pname}"));
@@ -635,9 +682,17 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
                 .map_or("void", |t| text(t, source))
                 .to_string();
             let returns = java_to_ts(&ret).unwrap_or_else(|reason| {
-                blocker.get_or_insert(reason);
+                keep_reason(&mut blocker, reason);
                 "unknown".into()
             });
+            if let Some(b) = &blocker
+                && let Some(name) = b
+                    .strip_prefix(JDK_VALUE_PREFIX)
+                    .and_then(|r| r.split('`').next())
+                && imports_own_class(source, name)
+            {
+                blocker = Some(super::uses_class(name));
+            }
             if out.iter().any(|f: &ExportedFn| f.name == name) {
                 blocker = Some(super::OVERLOADED.into());
             }
@@ -647,11 +702,19 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
             // A port would read the machine it runs on, not the one the original ran on, so a
             // method that reads the clock or the default locale stays here (issue #745, after its
             // first part landed in 36c426e).
-            if blocker.is_none() {
-                blocker = super::reads_clock(&calls)
+            // A JDK value type keeps the method here but is not state, so it must not hide state
+            // the method also reads: that reason is the one callers inherit.
+            let value_only = blocker
+                .as_deref()
+                .is_some_and(|b| b.starts_with(JDK_VALUE_PREFIX));
+            if blocker.is_none() || value_only {
+                let state = super::reads_clock(&calls)
                     .or_else(|| super::reads_default_locale(&calls))
                     .or_else(|| super::reads_singleton(&calls))
                     .or_else(|| reads_static_field(method, source, &class_name, &fields));
+                if state.is_some() {
+                    blocker = state;
+                }
             }
             if blocker.is_none() {
                 let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
@@ -1114,6 +1177,92 @@ public class Totals {
         );
         let facts = scan(source);
         assert_eq!(facts.risks[&Risk::AppState], [3, 10]);
+    }
+
+    #[test]
+    fn a_seam_over_a_bigdecimal_method_is_bridged_but_not_one_over_state() {
+        // A money method takes `BigDecimal`: it stays in Java, but the value owns no app state,
+        // so a seam that passes it as text can be bridged. A method that takes `BigDecimal` and
+        // also reads a singleton still hands that state reason to its callers.
+        let source = "package a;\n\
+             import java.math.BigDecimal;\n\
+             public class Fees {\n\
+             public static BigDecimal fee(BigDecimal amount) { return amount.movePointLeft(2); }\n\
+             public static java.math.BigInteger big(java.math.BigInteger n) { return n; }\n\
+             public static BigDecimal routed(BigDecimal amount) { return Config.getInstance().scale(amount); }\n\
+             public static com.acme.BigDecimal own(int x) { return null; }\n\
+             public static String feeSeam(String amount) { return fee(new BigDecimal(amount)).toString(); }\n\
+             public static String routedSeam(String amount) { return routed(new BigDecimal(amount)).toString(); }\n\
+             }\n";
+        let fns = exports("src/a/Fees.java", source);
+        let blocker = |name: &str| {
+            fns.iter()
+                .find(|f| f.name == name)
+                .and_then(|f| f.blocker.clone())
+        };
+        let fee = blocker("fee").expect("fee takes a BigDecimal");
+        assert!(fee.starts_with(JDK_VALUE_PREFIX), "{fee}");
+        assert!(fee.contains("BigDecimal") && fee.contains("seam"), "{fee}");
+        assert!(!super::super::holds_state(&fee), "{fee}");
+        let big = blocker("big").expect("big takes a BigInteger");
+        assert!(big.starts_with("uses `java.math.BigInteger`"), "{big}");
+        assert_eq!(
+            blocker("routed").as_deref(),
+            Some("reads app state (`Config.getInstance`)"),
+            "a value type must not hide the state the method reads"
+        );
+        assert_eq!(
+            blocker("own").as_deref(),
+            Some("uses the class `BigDecimal`"),
+            "a project class named BigDecimal is still a class"
+        );
+        assert_eq!(blocker("feeSeam"), None, "{fns:?}");
+        let chained = crate::bridge::state_through_calls(&fns);
+        let at = |name: &str| fns.iter().position(|f| f.name == name).unwrap();
+        assert_eq!(chained[at("feeSeam")], None, "{chained:?}");
+        assert!(
+            chained[at("routedSeam")]
+                .as_deref()
+                .is_some_and(|r| r.contains("reads app state")),
+            "{chained:?}"
+        );
+    }
+
+    #[test]
+    fn a_bigdecimal_does_not_hide_a_project_class_from_callers() {
+        let source = "package a;\n\
+             import java.math.BigDecimal;\n\
+             public class Accounts {\n\
+             public static Account open(BigDecimal amount) { return Account.current(); }\n\
+             public static String openText(String amount) { return open(new BigDecimal(amount)).name(); }\n\
+             }\n";
+        let fns = exports("src/a/Accounts.java", source);
+        let open = fns.iter().find(|f| f.name == "open").unwrap();
+        assert_eq!(
+            open.blocker.as_deref(),
+            Some("uses the class `Account`"),
+            "{fns:?}"
+        );
+        let chained = crate::bridge::state_through_calls(&fns);
+        let at = |name: &str| fns.iter().position(|f| f.name == name).unwrap();
+        assert!(chained[at("openText")].is_some(), "{chained:?}");
+
+        let own = "package a;\n\
+             import com.acme.BigDecimal;\n\
+             public class Fees {\n\
+             public static BigDecimal fee(int cents) { return BigDecimal.current(); }\n\
+             public static String feeText(int cents) { return fee(cents).toString(); }\n\
+             }\n";
+        let fns = exports("src/a/Fees.java", own);
+        let fee = fns.iter().find(|f| f.name == "fee").unwrap();
+        assert_eq!(
+            fee.blocker.as_deref(),
+            Some("uses the class `BigDecimal`"),
+            "an imported project BigDecimal is a class: {fns:?}"
+        );
+        let chained = crate::bridge::state_through_calls(&fns);
+        let at = |name: &str| fns.iter().position(|f| f.name == name).unwrap();
+        assert!(chained[at("feeText")].is_some(), "{chained:?}");
     }
 
     #[test]

@@ -1580,11 +1580,11 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
             lhs.push("err".into());
         }
         let call = format!("pkg.{}({})", f.name, args.join(", "));
-        // What the call did besides returning: the arguments after it, and what it printed.
-        let state = format!("[]any{{{}}}", args.join(", "));
+        // Keep the decoded arguments in scope for the deferred snapshot, including after a panic.
         let _ = writeln!(
             cases,
-            "\t\tbefore := driverState({state})\n\t\tstartCapture()"
+            "\t\tstate := []any{{{}}}\n\t\tbefore = driverState(state)\n\t\tstartCapture()\n\t\tcapturedArgs = state",
+            args.join(", ")
         );
         if lhs.is_empty() {
             let _ = writeln!(cases, "\t\t{call}");
@@ -1593,7 +1593,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
         }
         let _ = writeln!(
             cases,
-            "\t\tfx, now := driverEffects(before, {state}, endCapture())"
+            "\t\tcapturedArgs = nil\n\t\tfx, now := driverEffects(before, state, endCapture())"
         );
         if fallible {
             cases.push_str(
@@ -1937,11 +1937,42 @@ func driverEffects(before string, args []any, printed string) (map[string]any, a
 	return fx, now
 }
 
+// Snapshot the values while recovery is active. An argument's MarshalJSON can
+// itself panic, so store only encoded data and mark an unavailable snapshot.
+func driverPanicEffects(out map[string]any, before string, args []any, printed string) {
+	fx := map[string]any{}
+	if printed != "" {
+		fx["stdout"] = printed
+	}
+	out["fx"] = fx
+	defer func() {
+		if recover() != nil {
+			out["effects_error"] = "argument snapshot panicked"
+		}
+	}()
+	text, err := json.Marshal(driverEncodeAll(args))
+	if err != nil {
+		out["effects_error"] = "could not encode the argument snapshot"
+		return
+	}
+	now := json.RawMessage(text)
+	out["now"] = now
+	if string(text) != before {
+		fx["args_after"] = now
+	}
+}
+
 func call(name string, args []json.RawMessage) (out map[string]any) {
+	var capturedArgs []any
+	var before string
 	defer func() {
 		if r := recover(); r != nil {
-			endCapture()
-			out = map[string]any{"panic": fmt.Sprint(r)}
+			printed := endCapture()
+			out = map[string]any{}
+			if capturedArgs != nil {
+				driverPanicEffects(out, before, capturedArgs, printed)
+			}
+			out["panic"] = fmt.Sprint(r)
 		}
 	}()
 	switch name {
@@ -2012,6 +2043,10 @@ func record(inputs, out string) {
 					p.Close()
 				}
 			}
+			continue
+		}
+		if result["effects_error"] != nil {
+			// An unobservable effect must count as a dropped case.
 			continue
 		}
 		line := map[string]any{"fn": c.Fn, "args": c.Args}
@@ -2112,14 +2147,17 @@ func diff(cases, out string) {
 				}
 			}
 		} else if got["missing"] == nil {
+			delete(got, "effects_error")
 			legacy++
 		}
 		same := false
-		if p, ok := got["panic"]; ok && strings.Contains(fmt.Sprint(p), "Rust panic:") {
-			same = false
-		} else if _, ok := expected["panic"]; ok {
-			// Panic messages differ between Go and Rust; that it panicked is the behavior.
-			_, same = got["panic"]
+		if p, panicked := got["panic"]; panicked {
+			if want, ok := expected["panic"]; ok && !strings.Contains(fmt.Sprint(p), "Rust panic:") {
+				// Ignore panic text for comparison, while keeping it in mismatch reports.
+				got["panic"] = want
+				same = canon(expected) == canon(got)
+				got["panic"] = p
+			}
 		} else {
 			same = canon(expected) == canon(got)
 		}
@@ -2730,6 +2768,131 @@ func Echo(s string) (string, error) { return s, nil }
         assert!(!rs.contains("run(|| port::pong())"), "{rs}");
         assert!(rs.contains("match run(|| Ok(port::pure_pong()))"), "{rs}");
         assert!(rs.contains("match run(|| port::echo(ra_arg0))"), "{rs}");
+    }
+
+    #[test]
+    fn a_panicking_argument_marshaler_does_not_escape_panic_recovery() {
+        if !std::process::Command::new("go")
+            .arg("version")
+            .output()
+            .is_ok_and(|out| out.status.success())
+        {
+            return;
+        }
+        let dir = crate::app::temp_dir("go-panic-effects-marshal").unwrap();
+        let src = r#"package check
+
+import "fmt"
+
+type Item struct { Broken bool }
+
+func (item Item) MarshalJSON() ([]byte, error) {
+    if item.Broken { panic("cannot marshal") }
+    return []byte("{}"), nil
+}
+
+func Check(items []Item) {
+    items[0].Broken = true
+    fmt.Println("before panic")
+    panic("original panic")
+}
+"#;
+        let manifest = Manifest {
+            schema: String::new(),
+            root: dir.clone(),
+            root_written: None,
+            unit: "check/".into(),
+            language: crate::lang::Lang::Go,
+            kind: crate::bridge::Kind::Ffi,
+            crate_name: "check-rs".into(),
+            exports: crate::lang::go::exports("check/check.go", src),
+            classes: vec![],
+            js_only: vec![],
+            batches: vec![],
+            allocator: Default::default(),
+            float_tolerance: None,
+            ignore_key_order: false,
+            messages: false,
+            end_state: None,
+        };
+        std::fs::create_dir_all(dir.join("check")).unwrap();
+        std::fs::write(
+            dir.join("go.mod"),
+            "module example.com/panicfx\n\ngo 1.22\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("check/check.go"), src).unwrap();
+        std::fs::write(
+            dir.join("driver.go"),
+            driver(&manifest, "example.com/panicfx/check"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("driver_test.go"),
+            r#"package main
+
+import (
+    "encoding/json"
+    "os"
+    "path/filepath"
+    "testing"
+)
+
+func TestPanicEffects(t *testing.T) {
+    result := call("Check", []json.RawMessage{json.RawMessage(`[{}]`)})
+    if result["panic"] != "original panic" || result["effects_error"] == nil {
+        t.Fatalf("lost panic or accepted an unobservable effect: %v", result)
+    }
+    if result["fx"].(map[string]any)["stdout"] != "before panic\n" {
+        t.Fatalf("lost captured stdout: %v", result)
+    }
+    dir := t.TempDir()
+    in, out := filepath.Join(dir, "inputs.json"), filepath.Join(dir, "cases.jsonl")
+    if err := os.WriteFile(in, []byte(`[{"fn":"Check","args":[[{}]]}]`), 0600); err != nil {
+        t.Fatal(err)
+    }
+    record(in, out)
+    data, err := os.ReadFile(out)
+    if err != nil || len(data) != 0 {
+        t.Fatalf("record kept a case with unobservable effects: %q, %v", data, err)
+    }
+    known := []byte(`{"fn":"Check","args":[[{}]],"post":true,"panic":"original panic","stdout":"before panic\n"}` + "\n")
+    if err := os.WriteFile(out, known, 0600); err != nil {
+        t.Fatal(err)
+    }
+    report := filepath.Join(dir, "diff.json")
+    diff(out, report)
+    data, err = os.ReadFile(report)
+    if err != nil {
+        t.Fatal(err)
+    }
+    var verdict struct {
+        Failed int
+        Mismatches []struct { Actual map[string]any }
+    }
+    if err := json.Unmarshal(data, &verdict); err != nil {
+        t.Fatal(err)
+    }
+    if verdict.Failed != 1 || len(verdict.Mismatches) != 1 ||
+        verdict.Mismatches[0].Actual["effects_error"] != "argument snapshot panicked" {
+        t.Fatalf("diff did not report the unobservable effect: %s", data)
+    }
+}
+"#,
+        )
+        .unwrap();
+        let output = std::process::Command::new("go")
+            .current_dir(&dir)
+            .args(["test", "."])
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
     }
 
     /// Results `encoding/json` cannot carry used to drop the whole case from the recording: a NaN
