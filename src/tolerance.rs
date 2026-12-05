@@ -64,7 +64,7 @@ fn values_close_with_order(
     ignore_key_order: bool,
 ) -> bool {
     if let (Some(x), Some(y)) = (as_float(expected), as_float(actual)) {
-        return expected == actual || (x != y && near(x, y, tolerance));
+        return near(x, y, tolerance);
     }
     match (expected, actual) {
         (Value::Number(e), Value::Number(a)) => {
@@ -229,6 +229,7 @@ mod tests {
         assert!(values_close(&json!(1e300), &json!(1.0000000000001e300), t));
         let one = json!({"$float": "1.0"});
         assert!(values_close(&one, &json!(0.9999999999999999), t));
+        assert!(values_close(&one, &json!(1.0), t));
         assert!(values_close(&json!([1.0000000000000002]), &json!([one]), t));
         assert!(values_close(
             &json!({"$float": "4503599627370496.0"}),
