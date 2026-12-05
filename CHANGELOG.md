@@ -6,6 +6,14 @@
   passed general JSON values, so most cases only recorded the original throwing. A port that
   returns `Option` for a `Uint8Array | null` function now returns `null`, not `undefined`
   (#1663).
+- MCP: `bridge`, `refresh` and `enable` are marked open-world (`openWorldHint: true`) with a note
+  saying what they run: `bridge` and `refresh` run rustfmt (and gofmt for a Go crate) on the
+  generated code, and `enable` runs cargo and loads the built module. A client that approves
+  closed-world or non-destructive tools on its own now asks before `bridge` and `refresh` too,
+  as it already did for `build` and `shadow`. The `go` description now says accepted known differences stop it at `mismatch`, and that a parenthesised "(run `rust-anything record` first)" is what marks a missing recording. `docs/tools.md` says the same (#1645 by @XiaoBinGan).
+- C bridge: the link note goes on with the crate folder's own separator, so an `--out` given as
+  `rust\add` or an extended-length `\\?\C:\...` path names files Windows can open (follow-up to
+  #1643).
 - PHP: `realpath(`, `posix_getpid(`, `posix_getppid(`, `posix_getuid(`, `posix_geteuid(`,
   `posix_getgid(`, `posix_getlogin(`, `posix_uname(`, `getmygid(` and `date_default_timezone_get(`
   count as reading the environment, like `getmypid(` and `php_uname(`, so `bridge` keeps a function
@@ -34,6 +42,8 @@
   `<wchar.h>` prints (`wprintf`, `fwprintf`, `vwprintf`, `vfwprintf`, `putwchar`, `putwc`,
   `fputwc`, `fputws`) are seen as printing, so a function that calls them stays in C instead of
   being bridged. `write` to any other descriptor is not a print (#1582).
+- C exports that reach printing through same-file static helpers stay in C. The recording cannot
+  compare their output (#1640).
 - Python: `os.getlogin(`, `os.getuid(`, `os.getgid(`, `os.cpu_count(`,
   `multiprocessing.cpu_count(` and `platform.node(` count as reading the environment, like
   `getpass.getuser(`, `os.getpid(` and `socket.gethostname(`, so `bridge` keeps a function that
