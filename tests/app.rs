@@ -575,16 +575,42 @@ fn lift_names_the_root_command_front_door_wires() {
     assert!(door.commands.is_empty(), "{:?}", door.commands);
     let name = front_door::State::load(&repo).unwrap().name;
     let blocked = lift::lift(&LiftOptions { repo: &repo }).unwrap();
+    // The hint names the folder as it was passed, so a relative path stays relative. A temporary
+    // folder's absolute path is often its own canonical form, so only a relative one tells the
+    // two apart.
+    let folder = Path::new(repo.file_name().unwrap());
+    let cli = common::cli()
+        .args(["app", "lift", "--json"])
+        .arg(folder)
+        .current_dir(repo.parent().unwrap())
+        .output()
+        .unwrap();
     std::fs::remove_dir_all(&repo).unwrap();
-    let wire_hint = format!(
-        "no unit is wired yet: run `rust-anything app wire {} <unit> --command {}` first",
-        app::cli_path(&repo),
-        app::cli_path(&name)
-    );
+    let wire_hint = |repo: &Path| {
+        format!(
+            "no unit is wired yet: run `rust-anything app wire {} <unit> --command {}` first",
+            app::cli_path(repo),
+            app::cli_path(&name)
+        )
+    };
     assert!(
-        blocked.blockers.iter().any(|b| b.contains(&wire_hint)),
+        blocked
+            .blockers
+            .iter()
+            .any(|b| b.contains(&wire_hint(&repo))),
         "{:?}",
         blocked.blockers
+    );
+    let relative: serde_json::Value = serde_json::from_slice(&cli.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&cli.stderr)));
+    assert!(
+        relative["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b.as_str().unwrap().contains(&wire_hint(folder))),
+        "{}",
+        relative["blockers"]
     );
 }
 

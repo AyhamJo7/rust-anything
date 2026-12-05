@@ -408,6 +408,31 @@ pub fn markdown_with(map: &PortMap, repo: &Path, written: bool) -> String {
     out
 }
 
+/// Write the map to `rust/PORT_MAP.md` under the mapped repository and return its path.
+/// A folder with nothing to map is refused before anything is created: the map would hold one
+/// line, and a `rust/` folder in a docs folder or a mistyped path looks like the start of a port.
+/// A map written before is left as it was, and the refusal says so.
+pub fn write(map: &PortMap, repo: &Path) -> Result<PathBuf> {
+    let path = map.root.join(MAP_FILE);
+    if map.nothing_to_map() {
+        let kept = if path.exists() {
+            format!("left the existing {MAP_FILE} as it was")
+        } else {
+            format!("wrote no {MAP_FILE}")
+        };
+        bail!(
+            "nothing to map under `{}`: {}; {kept}",
+            crate::app::cli_path(repo),
+            crate::analyze::NO_SOURCE
+        );
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, markdown_with(map, repo, true))?;
+    Ok(path)
+}
+
 fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::fmt::Result {
     let name = map.root.file_name().map_or_else(
         || map.root.display().to_string(),

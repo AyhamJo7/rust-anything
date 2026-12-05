@@ -10,7 +10,7 @@ You or your agent write the port in `src/port.rs`. Everything else in the crate 
 ## Rules that save a round of diff
 
 - Read each risk the plan lists for the unit, at its `file:line`, before writing code.
-- **String offsets**: JS and Java index UTF-16 code units, Rust UTF-8 bytes. Use the generated `src/utf16.rs`.
+- **String offsets**: JS and Java index UTF-16 code units, Rust UTF-8 bytes. A TS/JS unit with string offsets gets a generated `src/utf16.rs`; a Java port has no generated helper file and indexes through `encode_utf16()`.
 - **Errors**: return `Err("TypeName: message")`. It becomes that exception in Python, Ruby and Java, and the `error` text in Go. A Rust panic never matches a recorded error.
 - **Numbers in Python and Ruby**: ints that the original passes through must come back as ints. In Python ports use `crate::pynum::Num` for int-or-float, not `serde_json::Value`.
 - **C**: inputs recorded as `crash:` are undefined behavior; any result passes.

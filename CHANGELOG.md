@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Port page no longer tells Java ports to use the generated `src/utf16.rs`: only a TS/JS unit
+  with string offsets gets one, and a Java port indexes through `encode_utf16()`. A test checks
+  that a Java crate gets no `src/utf16.rs` (#1660, #1706 by @iyazici00).
 - `app shadow --keep` names the repository in the `app record` command it prints for the kept
   requests. Before, it printed `app record --inputs <file>`, which reads `.`, so run from any
   folder but the repository root it was refused with "give the command that runs the original
@@ -11,6 +14,9 @@
   key such as an email address that the failures already hid (#1703 by @XiaoBinGan).
 - PowerShell: `[System.Console]::` counts as printing, like `[Console]::`, so `bridge` keeps a
   function that writes through the full type name in PowerShell (#1694 by @XiaoBinGan).
+- `selftest --lang`: `--help` lists only `ts` and `python`, the languages with a built-in
+  original; the other values still fail with "no built-in original for ..." (#1304, #1704 by
+  @StatTark).
 - PowerShell: `[System.Environment]::`, `$PID`, `[System.IO.Path]::GetTempPath(`,
   `[IO.Path]::GetTempPath(` and `$PSHOME` count as reading the environment, like `$env:` and
   `[Environment]::`, so `bridge` keeps a function that uses one in PowerShell. `$PID` is read as
@@ -22,6 +28,10 @@
   `null`, not `undefined` (#1663).
 - CLI: `-V --json` and `--json -V` now print the same version and schemas as `--version --json`
   (#1664).
+- `map --write` (also with `--check`) refuses a folder with nothing to map (no source of a
+  supported language and nothing else to list) and exits 2, instead of creating
+  `rust/PORT_MAP.md` that holds only the "Nothing to map" line. A map written before is left as
+  it was, and the error says so (#1707 by @Plastic-time).
 - `--float-tolerance` compares a float with a whole value, which Python records as
   `{"$float": "1.0"}`, like any other float. Before, `1.0` against `0.9999999999999999` failed
   while `0.6000000000000001` against `0.6` passed (#1669).
@@ -353,6 +363,9 @@
   `<unit crate>` for a library. Before, it said only `rust-anything app wire`, which fails on its
   missing arguments. Both commands now come from one place, and on native Windows the server's route
   is double-quoted, so cmd also reads it as one argument (#1324, #1523 by @Plastic-time).
+- A test runs `app lift` on a relative folder, so the `app wire` command in its "no unit is wired
+  yet" blocker is checked to keep the folder as it was given on every system, not only where the
+  temporary folder's path differs from its canonical form (#1705 by @Plastic-time).
 - `enable`'s refusal when recorded cases differ names the crate in the command it points at
   (`` `rust-anything diff <crate>` shows them ``), and `gate`'s fix for a failed `ported` check
   names the crate's `src/port.rs` and `rust-anything gate <crate>`. Before, both left the crate

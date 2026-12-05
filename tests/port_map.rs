@@ -474,6 +474,74 @@ fn map_footer_includes_passed_root_and_omits_commit_hint_on_stdout() {
 }
 
 #[test]
+fn map_write_refuses_a_folder_with_nothing_to_map() {
+    // A docs folder or a mistyped path used to get a `rust/PORT_MAP.md` holding only the
+    // "Nothing to map" line, and a `rust/` folder that looks like the start of a port.
+    let dir = std::env::temp_dir().join(format!("rust-anything-map-docs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("README.md"), "# docs only\n").unwrap();
+
+    let write = |dir: &Path| {
+        let out = common::cli()
+            .args(["map", "--write"])
+            .arg(dir)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let refusal = |tail: &str| {
+        format!(
+            "nothing to map under `{}`: {}; {tail}",
+            rust_anything::app::cli_path(&dir),
+            rust_anything::analyze::NO_SOURCE
+        )
+    };
+
+    let (code, stderr) = write(&dir);
+    let rust_dir = dir.join("rust").exists();
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&refusal(&format!("wrote no {}", port_map::MAP_FILE))),
+        "{stderr}"
+    );
+    assert!(
+        !rust_dir,
+        "map --write created rust/ in a folder with nothing to map"
+    );
+
+    // A map written before stays as it was, and the refusal says it is there.
+    std::fs::create_dir_all(dir.join("rust")).unwrap();
+    std::fs::write(dir.join(port_map::MAP_FILE), "old map\n").unwrap();
+    let (code, stderr) = write(&dir);
+    let kept = std::fs::read_to_string(dir.join(port_map::MAP_FILE)).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&refusal(&format!(
+            "left the existing {} as it was",
+            port_map::MAP_FILE
+        ))),
+        "{stderr}"
+    );
+    assert_eq!(kept, "old map\n");
+
+    // No source but whole-app glue is something to map: it is written.
+    let glue = std::env::temp_dir().join(format!("rust-anything-map-glue-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&glue);
+    std::fs::create_dir_all(glue.join("rust/app/src/units")).unwrap();
+    std::fs::write(glue.join("rust/app/src/units/one.rs"), "pub fn one() {}\n").unwrap();
+    let (code, stderr) = write(&glue);
+    let written = glue.join(port_map::MAP_FILE).is_file();
+    let _ = std::fs::remove_dir_all(&glue);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(written, "map --write wrote no map for a folder with glue");
+}
+
+#[test]
 fn map_check_fails_for_a_recording_whose_fingerprint_file_is_gone() {
     // Deleting recorded-from.json used to read as "recorded before fingerprints": `map --check`
     // said nothing changed, while the stale and edited-recording checks were off.

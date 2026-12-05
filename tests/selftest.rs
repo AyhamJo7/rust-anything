@@ -150,6 +150,25 @@ fn selftest_catches_what_it_claims_and_names_what_it_does_not() {
 }
 
 #[test]
+fn help_names_only_the_languages_with_a_built_in_original() {
+    let out = selftest(&["--help"]);
+    assert!(out.status.success(), "{out:?}");
+    let help = String::from_utf8_lossy(&out.stdout);
+    for language in ["ts", "python"] {
+        assert!(
+            help.contains(language),
+            "`{language}` is missing from the selftest help: {help}"
+        );
+    }
+    for language in ["csharp", "kotlin", "swift"] {
+        assert!(
+            !help.contains(language),
+            "`{language}` should not be offered by --lang: {help}"
+        );
+    }
+}
+
+#[test]
 fn strict_fails_on_a_known_gap() {
     if !common::have("cargo") || common::python().is_none() {
         return;

@@ -2272,6 +2272,10 @@ fn java_classes_bridge_record_and_diff() {
         lib.contains("fn Java_rustanything_TextRsNative_call"),
         "{lib}"
     );
+    assert!(
+        !dir.join("src/utf16.rs").exists(),
+        "Java crates do not get a generated src/utf16.rs"
+    );
     let wrapper = std::fs::read_to_string(dir.join("java/com/example/text/Strings.java")).unwrap();
     assert!(
         wrapper.contains("public static List<String> words(String text)"),

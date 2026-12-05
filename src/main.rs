@@ -489,8 +489,8 @@ enum Cmd {
     /// a tiny built-in original in a scratch folder, and require `diff` or `gate` to refuse
     /// each one and to pass one correct port. Prints each planted bug and whether it was caught.
     Selftest {
-        /// Languages to test; every one whose toolchain is on PATH when omitted.
-        #[arg(long, value_enum)]
+        /// Languages to test: ts or python; any other language is listed as not run.
+        #[arg(long, value_enum, hide_possible_values = true)]
         lang: Vec<rust_anything::lang::Lang>,
         /// Leave the scratch folder in place and print where it is.
         #[arg(long)]
@@ -2407,14 +2407,7 @@ fn run() -> Result<ExitCode> {
             if json {
                 say!("{}", serde_json::to_string_pretty(&map)?);
             } else if write {
-                let path = map.root.join(rust_anything::port_map::MAP_FILE);
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                std::fs::write(
-                    &path,
-                    rust_anything::port_map::markdown_with(&map, &repo, true),
-                )?;
+                let path = rust_anything::port_map::write(&map, &repo)?;
                 say!("Wrote {}", path.display());
             } else {
                 say_raw!(
