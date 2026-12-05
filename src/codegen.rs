@@ -2428,6 +2428,7 @@ mod tests {
         ));
         assert!(none_is_null(Some("string | null"), &none));
         assert!(none_is_null(Some("null"), &none));
+        assert!(none_is_null(Some("Uint8Array | null"), &none));
         assert!(!none_is_null(Some("string | undefined"), &none));
         assert!(!none_is_null(Some("string | null | undefined"), &none));
         assert!(!none_is_null(Some("string"), &none));
