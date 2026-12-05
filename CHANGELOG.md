@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `record --inputs` and `fuzz --generator` refuse a line with an integer that neither `i64` nor
+  `u64` holds, naming `{"$int": "digits"}` for Python and Ruby. Before, it was read as the nearest
+  float without a word, and the original's answer to that float was recorded (#1666).
 - PHP: `realpath(`, `posix_getpid(`, `posix_getppid(`, `posix_getuid(`, `posix_geteuid(`,
   `posix_getgid(`, `posix_getlogin(`, `posix_uname(`, `getmygid(` and `date_default_timezone_get(`
   count as reading the environment, like `getmypid(` and `php_uname(`, so `bridge` keeps a function
