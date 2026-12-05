@@ -112,11 +112,29 @@ fn version_json_lists_the_schema_of_every_output() {
     assert_eq!(schemas["analyze"], analysis_schema);
     assert_eq!(schemas.len(), state::SCHEMAS.len());
 
-    let plain = run(&["--version"], None);
-    assert_eq!(
-        String::from_utf8_lossy(&plain.stdout).trim(),
-        format!("rust-anything {}", env!("CARGO_PKG_VERSION"))
-    );
+    for args in [["-V", "--json"], ["--json", "-V"]] {
+        let short = run(&args, None);
+        assert!(
+            short.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&short.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&short.stdout),
+            String::from_utf8_lossy(&out.stdout),
+            "{args:?}"
+        );
+    }
+
+    for flag in ["--version", "-V"] {
+        let plain = run(&[flag], None);
+        assert!(plain.status.success(), "{flag}");
+        assert_eq!(
+            String::from_utf8_lossy(&plain.stdout).trim(),
+            format!("rust-anything {}", env!("CARGO_PKG_VERSION")),
+            "{flag}"
+        );
+    }
 }
 
 #[test]

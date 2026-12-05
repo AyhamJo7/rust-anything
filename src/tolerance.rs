@@ -38,6 +38,21 @@ pub(crate) fn near(e: f64, a: f64, tolerance: f64) -> bool {
     (e - a).abs() <= tolerance * e.abs().max(a.abs()).max(1.0)
 }
 
+/// The float a value holds: a JSON float, or `{"$float": "1.0"}`, which the Python driver
+/// writes for a float with a whole value to keep it apart from the int `1`. Any other text
+/// under that key is a dictionary of the original's own.
+fn as_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) if n.is_f64() => n.as_f64(),
+        Value::Object(o) if o.len() == 1 => {
+            let float: f64 = o.get("$float")?.as_str()?.parse().ok()?;
+            // False for "inf" and "nan" too, and `near` calls an infinity close to everything.
+            (float.fract() == 0.0).then_some(float)
+        }
+        _ => None,
+    }
+}
+
 /// JSON results: numbers within the tolerance, everything else equal.
 pub fn values_close(expected: &Value, actual: &Value, tolerance: f64) -> bool {
     values_close_with_order(expected, actual, tolerance, true)
@@ -49,6 +64,9 @@ fn values_close_with_order(
     tolerance: f64,
     ignore_key_order: bool,
 ) -> bool {
+    if let (Some(x), Some(y)) = (as_float(expected), as_float(actual)) {
+        return near(x, y, tolerance);
+    }
     match (expected, actual) {
         (Value::Number(e), Value::Number(a)) => {
             if e == a {
@@ -159,7 +177,25 @@ pub fn apply(
 ) -> crate::harness::DiffOutcome {
     let before = outcome.mismatches.len();
     outcome.mismatches.retain(|m| {
-        !values_close_with_order(&m["expected"], &m["actual"], tolerance, ignore_key_order)
+        let expected = &m["expected"];
+        let actual = &m["actual"];
+        if let Some(panic) = actual.get("panic").and_then(Value::as_str) {
+            // Go's driver matches panics at the Go boundary without comparing the message.
+            if panic.contains("Rust panic:") {
+                return true;
+            }
+            if let Some(message) = expected.get("panic").filter(|value| value.is_string()) {
+                let mut comparable = actual.clone();
+                comparable["panic"] = message.clone();
+                return !values_close_with_order(
+                    expected,
+                    &comparable,
+                    tolerance,
+                    ignore_key_order,
+                );
+            }
+        }
+        !values_close_with_order(expected, actual, tolerance, ignore_key_order)
     });
     let forgiven = before - outcome.mismatches.len();
     outcome.passed += forgiven;
@@ -210,6 +246,27 @@ mod tests {
         ));
         assert!(!values_close(&json!([1.0]), &json!([1.0, 2.0]), t));
         assert!(values_close(&json!(1e300), &json!(1.0000000000001e300), t));
+        let one = json!({"$float": "1.0"});
+        assert!(values_close(&one, &json!(0.9999999999999999), t));
+        assert!(values_close(&one, &json!(1.0), t));
+        assert!(!values_close(&json!({"$float": "0.5"}), &json!(0.5), t));
+        assert!(values_close(&json!([1.0000000000000002]), &json!([one]), t));
+        assert!(values_close(
+            &json!({"$float": "4503599627370496.0"}),
+            &json!({"$float": "4503599627370497.0"}),
+            t
+        ));
+        assert!(!values_close(&one, &json!(1.5), t));
+        assert!(!values_close(&json!({"$float": "inf"}), &json!(1.5), t));
+        assert!(
+            !values_close(&json!({"$float": "3.0"}), &json!(3), t),
+            "formatting, not rounding"
+        );
+        assert!(!values_close(
+            &json!({"$float": "1000000000000.0"}),
+            &json!(1_000_000_000_001_i64),
+            t
+        ));
     }
 
     #[test]
@@ -250,6 +307,31 @@ mod tests {
         let out = apply(outcome, 1e-9, true);
         assert_eq!((out.passed, out.failed, out.mismatches.len()), (3, 1, 1));
         assert_eq!(out.mismatches[0]["args"], json!([3]));
+    }
+
+    #[test]
+    fn go_panic_effects_can_match_within_tolerance_but_rust_panics_cannot() {
+        let outcome = crate::harness::DiffOutcome {
+            total: 4,
+            failed: 4,
+            mismatches: vec![
+                json!({"expected": {"panic": "original", "args_after": [[1.25]]},
+                       "actual": {"panic": "port", "args_after": [[1.2500000001]]}}),
+                json!({"expected": {"panic": "original", "args_after": [[1.25]]},
+                       "actual": {"panic": "port", "args_after": [[1.26]]}}),
+                json!({"expected": {"panic": "Rust panic: port"},
+                       "actual": {"panic": "Rust panic: port"}}),
+                json!({"expected": {"panic": "original", "stdout": "text"},
+                       "actual": {"panic": "port", "stdout": ""}}),
+            ],
+            ..Default::default()
+        };
+        let out = apply(outcome, 1e-9, true);
+        assert_eq!((out.passed, out.failed), (1, 3));
+        assert_eq!(out.mismatches[0]["actual"]["args_after"], json!([[1.26]]));
+        assert_eq!(out.mismatches[0]["actual"]["panic"], "port");
+        assert_eq!(out.mismatches[1]["actual"]["panic"], "Rust panic: port");
+        assert_eq!(out.mismatches[2]["actual"]["stdout"], "");
     }
 
     #[test]

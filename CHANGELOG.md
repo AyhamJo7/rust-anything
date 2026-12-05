@@ -6,6 +6,32 @@
   passed general JSON values, so most cases only recorded the original throwing. A port that
   returns `Option` for a `Uint8Array | null` function now returns `null`, not `undefined`
   (#1663).
+- CLI: `-V --json` and `--json -V` now print the same version and schemas as `--version --json`
+  (#1664).
+- `--float-tolerance` compares a float with a whole value, which Python records as
+  `{"$float": "1.0"}`, like any other float. Before, `1.0` against `0.9999999999999999` failed
+  while `0.6000000000000001` against `0.6` passed (#1669).
+- `record --inputs` and `fuzz --generator` refuse a line with an integer that neither `i64` nor
+  `u64` holds, naming `{"$int": "digits"}` for Python and Ruby. Before, it was read as the nearest
+  float without a word, and the original's answer to that float was recorded (#1666).
+- Go: `record` keeps argument mutations and stdout from calls that panic, and `diff` checks
+  both even when the port also panics. Re-record older Go cases that include panics to capture
+  these effects (#1698).
+- Go: the built-in `print(` and `log/slog`'s top-level `slog.Info(`, `slog.Warn(`,
+  `slog.Error(`, `slog.Debug(` and `slog.Log(` count as printing, like `println(` and
+  `log.Print`, so `bridge` keeps a function that writes to standard error in Go (#1564).
+- TS/JS: `process.pid`, `process.ppid`, `os.cpus(` and `os.availableParallelism(` count as
+  reading the environment, like `os.hostname(`, so `bridge` keeps a function that uses one in
+  TypeScript. `process.pid` is read as a whole member, so `process.pidfd` does not count (#1565).
+- Ruby: `Kernel.rand(` and `Kernel.puts` count as the global calls, as `Kernel::rand(` and
+  `Kernel::puts` already did, so `bridge` keeps a function that rolls `Kernel.rand` in Ruby and
+  gives one that prints with `Kernel.puts` a `stdout` parameter. `x.rand(`, `Foo.rand(` and
+  `MyKernel.rand(` still do not count (#1569).
+- Java: a method that takes or returns `java.math.BigDecimal` or `BigInteger` still stays in Java,
+  but its reason now calls it an immutable JDK value, suggests a `public static` seam that takes and
+  returns its `toString()` text, and is no longer passed to its callers, so such a seam over money
+  code can be bridged. A method that also reads a singleton, a static field, the clock or the
+  default locale keeps that reason, and callers inherit it as before.
 - HTTP recordings can opt into response bindings: capture a generated resource ID and use it
   in later request paths. Response references check that later requests reached the same resource;
   replaying one flow case includes its preceding state changes. Existing recordings are unchanged
@@ -20,6 +46,25 @@
 - C bridge: the link note goes on with the crate folder's own separator, so an `--out` given as
   `rust\add` or an extended-length `\\?\C:\...` path names files Windows can open (follow-up to
   #1643).
+- `map` given a crate folder made by `bridge` maps the crate's repository, as `log` and `rules` do:
+  before, it mapped the generated crate, listed its `python/<name>_rs/` wrapper as a unit not
+  ported yet, and `--write` put a `rust/PORT_MAP.md` inside the crate. The MCP `map` tool does the
+  same (#1667, #1695 by @SPD-RYUK).
+- Docs: the Bench page says `bench` prints a slower port as "N.Nx slower" (each row and the overall
+  line) and that only `--json` keeps the raw ratio below 1 in `speedup`. The Bench table, the C, Go,
+  Java and TS/JS pages and the real-world results they quote use the same wording (#1668, #1696 by
+  @SPD-RYUK).
+- TS/JS shadow: the shadow module re-exports what it does not wrap (`export * from` each original
+  file), so an app importing an exported constant, type or interface through it keeps working. A
+  default export is re-exported too when one file of the unit has it; with several, none is, since
+  two would not load (#1629, #1697 by @cosmic399).
+- Skill: the Java notes (`languages/java.md`) add traps a port met: `Long.parseLong`,
+  `Character.digit` and `new BigDecimal(String)` take Unicode digits up to U+FFFF, `String.trim()`
+  and `Character.isWhitespace` leave out U+00A0, `split` drops trailing empty strings,
+  `Math.abs(Integer.MIN_VALUE)` stays negative, and `gate` has no held-out step for Java (#1678 by
+  default locale, or also takes or returns a project class, keeps that reason, and callers inherit
+  it as before; so does a `BigDecimal` imported from the project's own package (#1674, #1677 by
+  @bhesaniaaarish).
 - PHP: `realpath(`, `posix_getpid(`, `posix_getppid(`, `posix_getuid(`, `posix_geteuid(`,
   `posix_getgid(`, `posix_getlogin(`, `posix_uname(`, `getmygid(` and `date_default_timezone_get(`
   count as reading the environment, like `getmypid(` and `php_uname(`, so `bridge` keeps a function
@@ -154,6 +199,9 @@
   such a function in C# and `analyze` lists it. A string or format with a date, and
   `DateTimeStyles.NoCurrentDateDefault`, still compute from their arguments, as in PowerShell
   (#1560 by @XiaoBinGan).
+- C#: `TimeProvider.System` counts as reading the clock, so `bridge` keeps a function that takes
+  nothing and calls `GetUtcNow`, `GetLocalNow`, `GetTimestamp` or `LocalTimeZone` on it, and
+  `analyze` lists it. A `TimeProvider` passed in as a parameter still does not count (#1575).
 - `gate`'s `error cases` line says what it counts and names it: "the 1 function that raises an
   error on purpose (`chunk`) has a recorded failing case", and up to three names, then "and N
   more", when there are several. It no longer reads as if only one function can fail next to a

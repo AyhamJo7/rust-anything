@@ -393,10 +393,18 @@ pub(crate) fn parse_inputs(
                 "{} (values use the record codec: {{\"$undefined\": true}}, {{\"$num\": \"NaN\"}}, \
                  {{\"$utf16\": [code units]}} for strings with lone surrogates, and in Python \
                  {{\"$codepoints\": [code points]}} for those where a high surrogate comes right \
-                 before a low one)",
+                 before a low one, and in Python and Ruby {{\"$int\": \"digits\"}} for integers \
+                 beyond 64 bits)",
                 at(i + 1)
             )
         })?;
+        if let Some(n) = oversized_integer(line) {
+            bail!(
+                "{}: {n} is an integer beyond 64 bits and would be read as a float: write \
+                 {{\"$int\": \"{n}\"}} for a Python or Ruby integer, or {n}.0 for the float",
+                at(i + 1)
+            );
+        }
         if let Some(class) = case["class"].as_str() {
             let Some(c) = manifest.classes.iter().find(|c| c.name == class) else {
                 bail!("{}: {}", at(i + 1), unknown_class(manifest, class));
@@ -5303,6 +5311,36 @@ mod verdict_tests {
     }
 
     #[test]
+    fn oversized_integer_finds_only_what_serde_json_would_turn_into_a_float() {
+        for (line, found) in [
+            (
+                r#"{"args": [99999999999999999999, 1]}"#,
+                Some("99999999999999999999"),
+            ),
+            (
+                r#"{"args": [{"a": -9223372036854775809}]}"#,
+                Some("-9223372036854775809"),
+            ),
+            (
+                r#"{"args": [18446744073709551616]}"#,
+                Some("18446744073709551616"),
+            ),
+            (
+                r#"{"args": [18446744073709551615, -9223372036854775808, 0]}"#,
+                None,
+            ),
+            (
+                r#"{"args": [99999999999999999999.0, 1e20, -1.5E+300]}"#,
+                None,
+            ),
+            (r#"{"args": [{"$int": "99999999999999999999"}]}"#, None),
+            (r#"{"args": ["say \"99999999999999999999", "\\"]}"#, None),
+        ] {
+            assert_eq!(oversized_integer(line), found, "{line}");
+        }
+    }
+
+    #[test]
     fn speed_phrase_formats_faster_and_slower() {
         assert_eq!(speed_phrase(31.42), "31.4x faster");
         assert_eq!(speed_phrase(1.2), "1.2x faster");
@@ -5314,6 +5352,21 @@ mod verdict_tests {
         assert_eq!(speed_phrase(0.15), "6.7x slower");
         assert_eq!(speed_phrase(0.12), "8.3x slower");
     }
+}
+
+/// The first integer on a JSON line that neither `i64` nor `u64` holds: serde_json reads one as
+/// the nearest `f64` without a word.
+fn oversized_integer(line: &str) -> Option<&str> {
+    static TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // A whole string is one token, so the digits inside it are never taken for a number.
+    let token =
+        TOKEN.get_or_init(|| regex::Regex::new(r#""(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*"#).unwrap());
+    token.find_iter(line).map(|m| m.as_str()).find(|t| {
+        let digits = t.strip_prefix('-').unwrap_or(t);
+        digits.bytes().all(|b| b.is_ascii_digit())
+            && t.parse::<i64>().is_err()
+            && t.parse::<u64>().is_err()
+    })
 }
 
 /// Parses one case line: recorded values (a pretty-printer's document trees) nest deeper than

@@ -2712,6 +2712,77 @@ fn go_cgo_library_changes_the_callers_slice_and_prints_through_the_caller() {
 }
 
 #[test]
+fn go_diff_checks_slice_mutations_and_stdout_before_a_panic() {
+    if !common::have("go") {
+        return;
+    }
+    let root = project(
+        "go-panic-effects",
+        &[
+            ("go.mod", "module example.com/panicfx\n\ngo 1.22\n"),
+            (
+                "fx/fx.go",
+                r#"package fx
+
+import "fmt"
+
+func Check(xs []int) int {
+    if len(xs) == 0 { return 0 }
+    xs[0] = 42
+    fmt.Println("invalid value")
+    panic("invalid input")
+}
+"#,
+            ),
+        ],
+    );
+    let diff_port = |update: &str, print: &str| {
+        let port = format!(
+            r#"#![forbid(unsafe_code)]
+
+pub fn check(xs: &mut Vec<i64>, stdout: &mut String) -> Result<i64, String> {{
+    if xs.is_empty() {{ return Ok(0); }}
+    {update}
+    {print}
+    Err("rejected by Rust".into())
+}}
+"#
+        );
+        build_and_diff(&root, "fx/", "panic-fx-go-rs", Kind::Ffi, &port)
+    };
+    let update = "xs[0] = 42;";
+    let print = r#"stdout.push_str("invalid value\n");"#;
+    let faithful = diff_port(update, print);
+    assert_eq!(faithful.failed, 0, "{:#?}", faithful.mismatches);
+    let missing_mutation = diff_port("", print);
+    let missing_stdout = diff_port(update, "let _ = stdout;");
+    assert!(
+        missing_mutation.failed > 0 && missing_stdout.failed > 0,
+        "missing mutation passed {} and failed {}; missing stdout passed {} and failed {}",
+        missing_mutation.passed,
+        missing_mutation.failed,
+        missing_stdout.passed,
+        missing_stdout.failed,
+    );
+    assert!(
+        missing_mutation
+            .mismatches
+            .iter()
+            .all(|row| row["at"]["channel"] == "arguments after the call"),
+        "{:#?}",
+        missing_mutation.mismatches
+    );
+    assert!(
+        missing_stdout
+            .mismatches
+            .iter()
+            .all(|row| row["at"]["channel"] == "stdout"),
+        "{:#?}",
+        missing_stdout.mismatches
+    );
+}
+
+#[test]
 fn go_port_rebuilt_after_its_name_owner_leaves_runs_the_new_library() {
     if !common::have("go") {
         return;

@@ -1471,6 +1471,56 @@ fn module_is_refused_for_a_python_crate() {
 }
 
 #[test]
+fn record_refuses_an_input_integer_beyond_64_bits() {
+    let root = std::env::temp_dir().join(format!("rust-anything-big-int-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"t\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("calc.py"),
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("inputs.jsonl"),
+        "{\"fn\": \"add\", \"args\": [99999999999999999999, 1]}\n",
+    )
+    .unwrap();
+    let bridged = common::cli()
+        .args(["bridge", ".", "calc.py"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(
+        bridged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&bridged.stderr)
+    );
+    let crate_dir = root.join("rust/calc-rs");
+
+    let out = common::cli()
+        .arg("record")
+        .arg(&crate_dir)
+        .args(["--count", "1", "--inputs", "inputs.jsonl"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("inputs.jsonl:1"), "{stderr}");
+    assert!(
+        stderr.contains("{\"$int\": \"99999999999999999999\"}"),
+        "{stderr}"
+    );
+    assert!(!crate_dir.join("cases.jsonl").exists());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn c_bridge_string_helper_does_not_collide_with_source_names() {
     let root = std::env::temp_dir().join(format!("rust-anything-c-names-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

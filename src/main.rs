@@ -569,7 +569,7 @@ enum Cmd {
     /// diff, its last switch from the audit log, the whole app's glue, and which recordings the
     /// original changed past since they were made. Commit the map (`--write`) to see upstream changes in it.
     Map {
-        /// Repository root.
+        /// Repository root, or a crate folder made by `bridge`.
         #[arg(default_value = ".")]
         repo: PathBuf,
         /// Also look for crates in this folder (crates kept outside the repository).
@@ -1274,8 +1274,10 @@ fn version_json() -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() == 2
-        && args.contains(&"--version".to_string())
-        && args.contains(&"--json".to_string())
+        && args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--version" | "-V"))
+        && args.iter().any(|arg| arg == "--json")
     {
         println!("{}", version_json());
         return ExitCode::SUCCESS;
@@ -3280,6 +3282,18 @@ mod tests {
                 "Timed as callers call it, crossing included. Overall 2.0x faster (geometric mean); 1 of 1 function at least 1.1x faster.".to_string(),
                 "Ship it: every function is faster in Rust, call included.".to_string(),
             ]
+        );
+
+        // A slower port reads "Nx slower" in the overall line too, never a speedup below 1:
+        // the wording the Bench page quotes.
+        let slow = vec![bench_row("double", 0.5, false)];
+        let v_slow = verdict(&slow, Lang::Ts, cd);
+        let joined_slow = bench_summary_lines(&slow, &v_slow, cd).join("\n");
+        assert!(
+            joined_slow.contains(
+                "Overall 2.0x slower (geometric mean); 0 of 1 function at least 1.1x faster."
+            ),
+            "{joined_slow}"
         );
 
         let mixed = vec![
