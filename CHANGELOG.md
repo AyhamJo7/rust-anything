@@ -5,7 +5,8 @@
 - `bridge` on Java and Kotlin counts `e.printStackTrace()` as printing to standard error and
   keeps the function in the source language, as it does for `System.err.println(e)`. Before,
   such a function was bridged, and a port that printed nothing passed `diff` (#1755).
-  `printStackTrace(writer)` is not counted.
+  `printStackTrace(writer)` is not counted. The scan also reads a Kotlin or Swift block comment
+  that holds another one to its own end; before, what followed the inner `*/` was read as code.
 - `bridge` on Ruby gives `bool` to a parameter or return typed the YARD way as `[true, false]` or
   `[TrueClass, FalseClass]`, as it does for `[Boolean]`, and `record` calls it with `true` and
   `false` only. Before, the parts mapped to `boolean | boolean`, the port took a

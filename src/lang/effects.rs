@@ -563,6 +563,28 @@ fn shared_state(lang: Lang) -> &'static [&'static str] {
     }
 }
 
+/// Where the block comment opening at `from` ends, or `None` when it is never closed. Kotlin and
+/// Swift nest block comments (`/* a /* b */ c */`).
+fn block_comment_end(lang: Lang, b: &[u8], from: usize) -> Option<usize> {
+    let nests = matches!(lang, Lang::Kotlin | Lang::Swift);
+    let mut level = 1;
+    let mut k = from + 2;
+    while level > 0 {
+        match b.get(k..k + 2)? {
+            b"*/" => {
+                level -= 1;
+                k += 2;
+            }
+            b"/*" if nests => {
+                level += 1;
+                k += 2;
+            }
+            _ => k += 1,
+        }
+    }
+    Some(k)
+}
+
 /// `code` with comments and the insides of string literals blanked, so a docstring that says
 /// `print(x)` is not a print. Offsets and line breaks stay.
 pub fn blank(lang: Lang, code: &str) -> String {
@@ -594,7 +616,7 @@ pub fn blank(lang: Lang, code: &str) -> String {
             blank_range(&mut out, i, end);
             i = end;
         } else if slash && rest.starts_with(b"/*") {
-            let end = code[i + 2..].find("*/").map_or(b.len(), |p| i + 2 + p + 2);
+            let end = block_comment_end(lang, b, i).unwrap_or(b.len());
             blank_range(&mut out, i, end);
             i = end;
         } else if lang == Lang::Ts
@@ -785,23 +807,7 @@ fn interpolation_end(lang: Lang, quote: u8, b: &[u8], open: usize, at: usize) ->
     while k < b.len() {
         if slash_comments && b[k] == b'/' && b.get(k + 1) == Some(&b'*') {
             // To the end of the comment; an unterminated one never closes the interpolation.
-            // Kotlin and Swift nest block comments (`/* a /* b */ c */`).
-            let nests = matches!(lang, Lang::Kotlin | Lang::Swift);
-            let mut level = 1;
-            k += 2;
-            while level > 0 {
-                match b.get(k..k + 2)? {
-                    b"*/" => {
-                        level -= 1;
-                        k += 2;
-                    }
-                    b"/*" if nests => {
-                        level += 1;
-                        k += 2;
-                    }
-                    _ => k += 1,
-                }
-            }
+            k = block_comment_end(lang, b, k)?;
             continue;
         }
         if slash_comments && b[k] == b'/' && b.get(k + 1) == Some(&b'/') {
@@ -2162,6 +2168,25 @@ mod tests {
         ] {
             assert_eq!(reason(lang, &[], code), None, "{code}");
         }
+        // Kotlin and Swift nest block comments, so the call is still commented out; Java does not,
+        // so there it is live code.
+        let nested = "/* a /* b */ e.printStackTrace(); */";
+        for (lang, code) in [
+            (
+                Lang::Kotlin,
+                format!("fun f(e: Exception): Int {{ {nested} return 2 }}"),
+            ),
+            (
+                Lang::Swift,
+                "func f() -> Int { /* a /* b */ print(1) */ return 2 }".to_string(),
+            ),
+        ] {
+            assert_eq!(reason(lang, &[], &code), None, "{code}");
+        }
+        let code = format!("int f(Exception e){{ {nested} return 2; }}");
+        assert!(reason(Lang::Java, &[], &code).is_some(), "{code}");
+        let code = "fun f(e: Exception): Int { /* a /* b */ c */ e.printStackTrace(); return 2 }";
+        assert!(reason(Lang::Kotlin, &[], code).is_some(), "{code}");
         assert!(reason(Lang::Go, &[], "func F() int { fmt.Println(1); return 2 }").is_some());
         for code in [
             "func F() int { print(1); return 2 }",
