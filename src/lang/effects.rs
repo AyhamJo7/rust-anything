@@ -77,6 +77,10 @@ const MUTATORS: &[&str] = &[
     "write",
 ];
 
+/// Java's and Kotlin's stack trace printer. With no argument it writes to standard error; given a
+/// writer it prints where that writer says.
+const STACK_TRACE: &str = ".printStackTrace(";
+
 /// Print calls: output the recording does not capture.
 fn prints(lang: Lang) -> &'static [&'static str] {
     match lang {
@@ -129,14 +133,13 @@ fn prints(lang: Lang) -> &'static [&'static str] {
             "slog.Debug(",
             "slog.Log(",
         ],
-        // `.printStackTrace()` with no argument writes to standard error.
-        Lang::Java => &["System.out.", "System.err.", ".printStackTrace()"],
+        Lang::Java => &["System.out.", "System.err.", STACK_TRACE],
         Lang::Kotlin => &[
             "println(",
             "print(",
             "System.out.",
             "System.err.",
-            ".printStackTrace()",
+            STACK_TRACE,
         ],
         Lang::Ruby => &[
             "puts ", "puts(", "print ", "print(", "$stdout", "$stderr", "STDOUT", "STDERR",
@@ -1618,7 +1621,12 @@ fn unobserved_print(lang: Lang, hay: &str, observed: bool) -> Option<&'static st
         .copied()
         .find(|p| {
             let mut calls = find_all(lang, hay, p);
-            if observed && stdout_printers(lang).contains(p) {
+            if *p == STACK_TRACE {
+                calls.any(|at| {
+                    call_args(&hay[at + STACK_TRACE.len() - 1..])
+                        .is_some_and(|args| args.trim_start().starts_with(')'))
+                })
+            } else if observed && stdout_printers(lang).contains(p) {
                 calls.any(|at| writes_elsewhere(lang, call_text(hay, at)))
             } else {
                 calls.next().is_some()
@@ -2130,15 +2138,28 @@ mod tests {
                 Lang::Kotlin,
                 "fun f(e: Exception?): Int { e?.printStackTrace(); return 2 }",
             ),
+            (
+                Lang::Java,
+                "int f(Exception e){ e.printStackTrace( ); return 2; }",
+            ),
+            (
+                Lang::Java,
+                "int f(Exception e){ e.printStackTrace (\n); return 2; }",
+            ),
         ] {
             let why = reason(lang, &[], code).unwrap_or_default();
-            assert!(
-                why.contains("prints (`.printStackTrace()`)"),
-                "{code}: {why}"
-            );
+            assert!(why.contains("prints (`.printStackTrace`)"), "{code}: {why}");
         }
-        for lang in [Lang::Java, Lang::Kotlin] {
-            let code = "int f(Exception e, PrintWriter w){ e.printStackTrace(w); return 2; }";
+        for (lang, code) in [
+            (
+                Lang::Java,
+                "int f(Exception e, PrintWriter w){ e.printStackTrace(w); return 2; }",
+            ),
+            (
+                Lang::Kotlin,
+                "fun f(e: Exception, w: PrintWriter): Int { e.printStackTrace( w ); return 2 }",
+            ),
+        ] {
             assert_eq!(reason(lang, &[], code), None, "{code}");
         }
         assert!(reason(Lang::Go, &[], "func F() int { fmt.Println(1); return 2 }").is_some());
