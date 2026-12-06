@@ -129,8 +129,15 @@ fn prints(lang: Lang) -> &'static [&'static str] {
             "slog.Debug(",
             "slog.Log(",
         ],
-        Lang::Java => &["System.out.", "System.err."],
-        Lang::Kotlin => &["println(", "print(", "System.out.", "System.err."],
+        // `.printStackTrace()` with no argument writes to standard error.
+        Lang::Java => &["System.out.", "System.err.", ".printStackTrace()"],
+        Lang::Kotlin => &[
+            "println(",
+            "print(",
+            "System.out.",
+            "System.err.",
+            ".printStackTrace()",
+        ],
         Lang::Ruby => &[
             "puts ", "puts(", "print ", "print(", "$stdout", "$stderr", "STDOUT", "STDERR",
             "warn ", "warn(", "pp ", "pp(",
@@ -2108,6 +2115,32 @@ mod tests {
             )
             .is_some()
         );
+        // `printStackTrace()` writes to standard error, as `System.err.println` does (#1755);
+        // given a writer it prints where that writer says.
+        for (lang, code) in [
+            (
+                Lang::Java,
+                "int f(){ try { g(); } catch (Exception e) { e.printStackTrace(); } return 2; }",
+            ),
+            (
+                Lang::Kotlin,
+                "fun f(): Int { try { g() } catch (e: Exception) { e.printStackTrace() }; return 2 }",
+            ),
+            (
+                Lang::Kotlin,
+                "fun f(e: Exception?): Int { e?.printStackTrace(); return 2 }",
+            ),
+        ] {
+            let why = reason(lang, &[], code).unwrap_or_default();
+            assert!(
+                why.contains("prints (`.printStackTrace()`)"),
+                "{code}: {why}"
+            );
+        }
+        for lang in [Lang::Java, Lang::Kotlin] {
+            let code = "int f(Exception e, PrintWriter w){ e.printStackTrace(w); return 2; }";
+            assert_eq!(reason(lang, &[], code), None, "{code}");
+        }
         assert!(reason(Lang::Go, &[], "func F() int { fmt.Println(1); return 2 }").is_some());
         for code in [
             "func F() int { print(1); return 2 }",
