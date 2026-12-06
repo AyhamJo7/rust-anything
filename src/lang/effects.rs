@@ -616,7 +616,14 @@ pub fn blank(lang: Lang, code: &str) -> String {
             blank_range(&mut out, i, end);
             i = end;
         } else if slash && rest.starts_with(b"/*") {
-            let end = block_comment_end(lang, b, i).unwrap_or(b.len());
+            // Swift nests comments too, but its `#"..."#` strings are not read as strings, and a
+            // `/*` inside one would take the code after it for a comment.
+            let nests_as = if lang == Lang::Swift {
+                Lang::Java
+            } else {
+                lang
+            };
+            let end = block_comment_end(nests_as, b, i).unwrap_or(b.len());
             blank_range(&mut out, i, end);
             i = end;
         } else if lang == Lang::Ts
@@ -2168,21 +2175,15 @@ mod tests {
         ] {
             assert_eq!(reason(lang, &[], code), None, "{code}");
         }
-        // Kotlin and Swift nest block comments, so the call is still commented out; Java does not,
-        // so there it is live code.
+        // Kotlin nests block comments, so the call is still commented out; Java does not, so there
+        // it is live code.
         let nested = "/* a /* b */ e.printStackTrace(); */";
-        for (lang, code) in [
-            (
-                Lang::Kotlin,
-                format!("fun f(e: Exception): Int {{ {nested} return 2 }}"),
-            ),
-            (
-                Lang::Swift,
-                "func f() -> Int { /* a /* b */ print(1) */ return 2 }".to_string(),
-            ),
-        ] {
-            assert_eq!(reason(lang, &[], &code), None, "{code}");
-        }
+        let code = format!("fun f(e: Exception): Int {{ {nested} return 2 }}");
+        assert_eq!(reason(Lang::Kotlin, &[], &code), None, "{code}");
+        // Swift's `#"..."#` strings are not read as such, so its comments are not nested here: that
+        // would take the print after this literal for a comment.
+        let code = r##"func f() -> Int { let _ = #""/*", "/*", "*/""#; print(1); return 2 }"##;
+        assert!(reason(Lang::Swift, &[], code).is_some(), "{code}");
         let code = format!("int f(Exception e){{ {nested} return 2; }}");
         assert!(reason(Lang::Java, &[], &code).is_some(), "{code}");
         let code = "fun f(e: Exception): Int { /* a /* b */ c */ e.printStackTrace(); return 2 }";
