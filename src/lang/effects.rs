@@ -615,6 +615,19 @@ fn shared_state(lang: Lang) -> &'static [&'static str] {
     }
 }
 
+/// How many `#` open the Swift raw string at the start of `rest` (`#"..."#`), or 0 when none does.
+fn swift_raw_hashes(lang: Lang, rest: &[u8]) -> usize {
+    if lang != Lang::Swift {
+        return 0;
+    }
+    let hashes = rest.iter().take_while(|&&c| c == b'#').count();
+    if rest.get(hashes) == Some(&b'"') {
+        hashes
+    } else {
+        0
+    }
+}
+
 /// `code` with comments and the insides of string literals blanked, so a docstring that says
 /// `print(x)` is not a print. Offsets and line breaks stay.
 pub fn blank(lang: Lang, code: &str) -> String {
@@ -678,13 +691,21 @@ pub fn blank(lang: Lang, code: &str) -> String {
                     .iter()
                     .find(|&&c| !matches!(c, b' ' | b'\t' | b'\r'))
                     == Some(&b'\n'))
+            || swift_raw_hashes(lang, rest) > 0
         {
             let here_string = c == b'@';
-            let open = i + usize::from(here_string);
+            // A Swift raw string (`#"..."#`, `##"""..."""##`) closes only at a quote followed by
+            // as many `#` as opened it, and a backslash escapes only when they follow it.
+            let hashes = swift_raw_hashes(lang, rest);
+            let hashes_at = |k: usize| {
+                b.get(k..k + hashes)
+                    .is_some_and(|h| h.iter().all(|&x| x == b'#'))
+            };
+            let open = i + usize::from(here_string) + hashes;
             let c = b[open];
             // Python and Swift/Kotlin triple quotes run to the matching triple.
             let triple = [c; 3];
-            let long = rest.starts_with(&triple) && c != b'`';
+            let long = b[open..].starts_with(&triple) && c != b'`';
             let quote_len = if long { 3 } else { 1 };
             let mut j = open + quote_len;
             // Code inside an interpolation (`"${System.getenv("HOME")}"`, `f"{os.environ['X']}"`)
@@ -707,17 +728,17 @@ pub fn blank(lang: Lang, code: &str) -> String {
                     j += 1;
                     continue;
                 } else if long {
-                    if b[j..].starts_with(&triple) {
+                    if b[j..].starts_with(&triple) && hashes_at(j + 3) {
                         break;
                     }
                 } else if b[j] == b'\n' && c != b'`' {
                     // An unterminated quote (an apostrophe in a comment-like text): stop at the line.
                     break;
-                } else if b[j] == c {
+                } else if b[j] == c && hashes_at(j + 1) {
                     break;
                 }
-                if b[j] == b'\\' && lang != Lang::Powershell {
-                    j += 1;
+                if b[j] == b'\\' && lang != Lang::Powershell && hashes_at(j + 1) {
+                    j += 1 + hashes;
                 }
                 j += 1;
             }
@@ -728,7 +749,7 @@ pub fn blank(lang: Lang, code: &str) -> String {
                 from = keep_to;
             }
             blank_range(&mut out, from, end);
-            let close_len = if here_string { 2 } else { quote_len };
+            let close_len = if here_string { 2 } else { quote_len } + hashes;
             i = (end + close_len).min(b.len());
         } else {
             i += 1;
@@ -832,7 +853,19 @@ fn interpolation_end(lang: Lang, quote: u8, b: &[u8], open: usize, at: usize) ->
         Lang::Php if quote == b'"' && (rest.starts_with(b"{$") || rest.starts_with(b"${")) => {
             (at + 1, b'}')
         }
-        Lang::Swift if quote == b'"' && rest.starts_with(b"\\(") => (at + 2, b')'),
+        // In a raw string, `\#(` with as many `#` as opened it (`#"a \#(x) b"#`).
+        Lang::Swift if quote == b'"' => {
+            let hashes = b[..open].iter().rev().take_while(|&&x| x == b'#').count();
+            let opener = rest.get(1..1 + hashes);
+            if rest.first() == Some(&b'\\')
+                && opener.is_some_and(|h| h.iter().all(|&x| x == b'#'))
+                && rest.get(1 + hashes) == Some(&b'(')
+            {
+                (at + 2 + hashes, b')')
+            } else {
+                return None;
+            }
+        }
         Lang::Powershell if quote == b'"' && rest.starts_with(b"$(") => (at + 2, b')'),
         Lang::Powershell
             if quote == b'"'
@@ -4160,6 +4193,30 @@ function f(): string {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_swift_raw_string_ends_at_its_own_delimiter() {
+        // A quote inside `#"..."#` does not close it, so the print after it is code.
+        for code in [
+            r##"func f() -> Int { let s = #"He said "hi"#; print(s); return 2 }"##,
+            r###"func f() -> Int { let s = ##"a "# b"##; print(s); return 2 }"###,
+            r##"func f() -> Int { let s = #"a\"#; print(s); return 2 }"##,
+            "func f() -> Int { let s = #\"\"\"\n  \"\"\" \"\n  \"\"\"#\n  print(s); return 2 }",
+        ] {
+            let why = reason(Lang::Swift, &[], code).unwrap_or_default();
+            assert!(why.contains("prints"), "{code}: {why}");
+        }
+        // What a raw string holds is text, `\(...)` included; `\#(...)` is code.
+        for code in [
+            r##"func f() -> Int { let s = #"print(1) "x" \(print(2))"#; return s.count }"##,
+            r###"func f() -> Int { let s = ##"\#(print(1))"##; return s.count }"###,
+        ] {
+            assert_eq!(reason(Lang::Swift, &[], code), None, "{code}");
+        }
+        let code = r##"func f() -> Int { let s = #"a \#(print(1)) b"#; return s.count }"##;
+        let why = reason(Lang::Swift, &[], code).unwrap_or_default();
+        assert!(why.contains("prints"), "{code}: {why}");
     }
 
     #[test]

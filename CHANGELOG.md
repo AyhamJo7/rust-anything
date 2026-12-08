@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The effects scan (`bridge`, `analyze`, `profile`) reads a Swift raw string (`#"..."#`,
+  `##"""..."""##`) to the quote and `#`s that close it, and its `\#(...)` interpolation as code.
+  Before, a quote inside one, or a backslash before its end, left a string open to the end of the
+  line, so a `print` after it was not seen and the function was bridged; `\(...)` inside one,
+  which is text, was read as code.
 - `map` shows the last gate outcome for every port in its Markdown report and marks
   results from an earlier port version (#1893 by @jakezwang).
 - `spec check` and the MCP `spec_check` tool report the path when `spec/SPEC.md`
