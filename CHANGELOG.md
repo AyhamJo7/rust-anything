@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The effects scan (`bridge`, `analyze`, `profile`) reads a Kotlin block comment that holds another
+  one to its own end, as Kotlin does. Before, the first `*/` ended it, and a print or environment
+  read after the inner comment was taken for code, so the function was kept in Kotlin.
 - `map` shows the last gate outcome for every port in its Markdown report and marks
   results from an earlier port version (#1893 by @jakezwang).
 - `spec check` and the MCP `spec_check` tool report the path when `spec/SPEC.md`

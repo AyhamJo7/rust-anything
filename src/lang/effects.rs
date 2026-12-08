@@ -615,6 +615,28 @@ fn shared_state(lang: Lang) -> &'static [&'static str] {
     }
 }
 
+/// The byte after the block comment that opens at `from`, or `None` when it is never closed.
+/// With `nests`, a `/*` inside it opens another one that must close first (Kotlin and Swift:
+/// `/* a /* b */ c */`).
+fn block_comment_end(nests: bool, b: &[u8], from: usize) -> Option<usize> {
+    let mut level = 1;
+    let mut k = from + 2;
+    while level > 0 {
+        match b.get(k..k + 2)? {
+            b"*/" => {
+                level -= 1;
+                k += 2;
+            }
+            b"/*" if nests => {
+                level += 1;
+                k += 2;
+            }
+            _ => k += 1,
+        }
+    }
+    Some(k)
+}
+
 /// `code` with comments and the insides of string literals blanked, so a docstring that says
 /// `print(x)` is not a print. Offsets and line breaks stay.
 pub fn blank(lang: Lang, code: &str) -> String {
@@ -646,7 +668,10 @@ pub fn blank(lang: Lang, code: &str) -> String {
             blank_range(&mut out, i, end);
             i = end;
         } else if slash && rest.starts_with(b"/*") {
-            let end = code[i + 2..].find("*/").map_or(b.len(), |p| i + 2 + p + 2);
+            // Swift nests comments too, but its `#"..."#` strings are not read as strings, and a
+            // `/*` inside one would take the code after it for a comment.
+            let nests = lang == Lang::Kotlin;
+            let end = block_comment_end(nests, b, i).unwrap_or(b.len());
             blank_range(&mut out, i, end);
             i = end;
         } else if lang == Lang::Ts
@@ -862,23 +887,7 @@ fn interpolation_end(lang: Lang, quote: u8, b: &[u8], open: usize, at: usize) ->
     while k < b.len() {
         if slash_comments && b[k] == b'/' && b.get(k + 1) == Some(&b'*') {
             // To the end of the comment; an unterminated one never closes the interpolation.
-            // Kotlin and Swift nest block comments (`/* a /* b */ c */`).
-            let nests = matches!(lang, Lang::Kotlin | Lang::Swift);
-            let mut level = 1;
-            k += 2;
-            while level > 0 {
-                match b.get(k..k + 2)? {
-                    b"*/" => {
-                        level -= 1;
-                        k += 2;
-                    }
-                    b"/*" if nests => {
-                        level += 1;
-                        k += 2;
-                    }
-                    _ => k += 1,
-                }
-            }
+            k = block_comment_end(matches!(lang, Lang::Kotlin | Lang::Swift), b, k)?;
             continue;
         }
         if slash_comments && b[k] == b'/' && b.get(k + 1) == Some(&b'/') {
@@ -4160,6 +4169,34 @@ function f(): string {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_kotlin_block_comment_runs_to_the_end_of_the_one_it_holds() {
+        // Kotlin nests block comments, so the print is still inside the outer one.
+        let nested = "/* a /* b */ println(1) */";
+        let code = format!("fun f(): Int {{ {nested} return 2 }}");
+        assert_eq!(reason(Lang::Kotlin, &[], &code), None, "{code}");
+        assert_eq!(
+            blank(Lang::Kotlin, nested).trim(),
+            "",
+            "{nested} is one comment"
+        );
+        let code = "fun f(): Int { /* a /* b */ c */ println(1); return 2 }";
+        assert!(reason(Lang::Kotlin, &[], code).is_some(), "{code}");
+        let code = "fun f(): Int { /* a /* b */ println(1) return 2 }";
+        assert_eq!(
+            reason(Lang::Kotlin, &[], code),
+            None,
+            "an unclosed comment runs to the end: {code}"
+        );
+        // Java does not nest: the first `*/` ends the comment.
+        let code = "int f(){ /* a /* b */ System.out.println(1); */ return 2; }";
+        assert!(reason(Lang::Java, &[], code).is_some(), "{code}");
+        // Swift nests too, but its `#"..."#` strings are not read as strings here, and a `/*`
+        // inside one would hide the code after it. Its comments end at the first `*/`.
+        let code = r##"func f() -> Int { let _ = #""/*", "/*", "*/""#; print(1); return 2 }"##;
+        assert!(reason(Lang::Swift, &[], code).is_some(), "{code}");
     }
 
     #[test]
