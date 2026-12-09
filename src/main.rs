@@ -131,6 +131,10 @@ enum Cmd {
         /// booleans, `String` or `Vec<u16>` (napi). Repeat for more.
         #[arg(long)]
         batch: Vec<String>,
+        /// Drop the crate's batches (as listed in `rust-anything.json`) and regenerate without
+        /// them. The global allocator that batches install goes with them.
+        #[arg(long, conflicts_with = "batch")]
+        no_batch: bool,
     },
     /// 3a. Record what the original's functions return on generated and given inputs.
     Record {
@@ -657,6 +661,18 @@ enum Cmd {
         /// Repository root, or a crate folder made by `bridge`.
         #[arg(default_value = ".")]
         repo: PathBuf,
+        /// Print the machine-readable report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// What a recording holds, per function: cases, the share that threw, the kinds of value
+    /// each parameter took (string, number, bool, null, array, object, or a marker such as
+    /// `$utf16`, `$bigint`, `$date`) and the kinds of result; a class's methods get their own
+    /// `Class.method` entries. Read-only.
+    Cases {
+        /// Crate folder made by `bridge`.
+        #[arg(default_value = ".", value_parser = absolute)]
+        crate_dir: PathBuf,
         /// Print the machine-readable report as JSON.
         #[arg(long)]
         json: bool,
@@ -1336,13 +1352,14 @@ fn recorded_summary(
 /// an unoptimized `run` overflows before it parses the arguments.
 const STACK_SIZE: usize = 8 << 20;
 
-/// Under `--json` a failure is JSON on stdout too, so a tool reading the output never has to
-/// parse a sentence from stderr.
+/// Under `--json`, or on a subcommand that always prints JSON (`result`), a failure is JSON on
+/// stdout too, so a tool reading the output never has to parse a sentence from stderr.
 fn wants_json() -> bool {
-    std::env::args()
-        .skip(1)
-        .take_while(|a| a != "--")
-        .any(|a| a == "--json" || a == "--json-events")
+    let mut args = std::env::args().skip(1).take_while(|a| a != "--");
+    let first = args.next();
+    first.as_deref() == Some("result")
+        || matches!(first.as_deref(), Some("--json" | "--json-events"))
+        || args.any(|a| a == "--json" || a == "--json-events")
 }
 
 fn error_code(e: &anyhow::Error) -> &'static str {
@@ -1357,6 +1374,8 @@ fn error_code(e: &anyhow::Error) -> &'static str {
         "not_recorded"
     } else if text.contains("is older than the crate's sources") {
         "stale_build"
+    } else if text.starts_with("no kept result") || text.starts_with("the kept result") {
+        "result_not_kept"
     } else if text.starts_with("no folder") || text.contains("No such file or directory") {
         "not_found"
     } else {
@@ -1720,7 +1739,10 @@ fn run() -> Result<ExitCode> {
             for explored in &outcome.explored {
                 say!(
                     "Explored the states of {}",
-                    rust_anything::explore::summary_line(explored)
+                    rust_anything::explore::summary_line(
+                        explored,
+                        rust_anything::explore::Flags::Record
+                    )
                 );
             }
             if let Some(why) = &outcome.explore_skipped {
@@ -1810,8 +1832,14 @@ fn run() -> Result<ExitCode> {
                 );
             }
         }
-        Cmd::Refresh { crate_dir, batch } => {
-            let r = if batch.is_empty() {
+        Cmd::Refresh {
+            crate_dir,
+            batch,
+            no_batch,
+        } => {
+            let r = if no_batch {
+                bridge::drop_batches(&crate_dir)?
+            } else if batch.is_empty() {
                 bridge::refresh(&crate_dir)?
             } else {
                 bridge::add_batches(&crate_dir, &batch)?
@@ -1821,6 +1849,9 @@ fn run() -> Result<ExitCode> {
                 r.files.join(", "),
                 r.functions.join(", ")
             );
+            if let Some(allocator) = r.dropped_allocator {
+                say!("the global allocator ({allocator}) went with the batches");
+            }
             if !r.not_exports.is_empty() {
                 let unit = bridge::Manifest::load(&crate_dir)?.unit;
                 for name in &r.not_exports {
@@ -2185,11 +2216,31 @@ fn run() -> Result<ExitCode> {
                         harness::speed_phrase(r.speedup)
                     );
                 }
-                let lang = bridge::Manifest::load(&crate_dir)
-                    .map(|m| m.language)
-                    .unwrap_or_default();
+                let manifest = bridge::Manifest::load(&crate_dir).ok();
+                let lang = manifest.as_ref().map(|m| m.language).unwrap_or_default();
                 let v = harness::verdict(&rows, lang, &crate_dir);
-                for line in bench_summary_lines(&rows, &v, &crate_dir) {
+                let mut lines = bench_summary_lines(&rows, &v, &crate_dir);
+                let cores = std::thread::available_parallelism().map_or(0, std::num::NonZero::get);
+                // The original runs under `node` only for TS/JS.
+                let node = manifest
+                    .as_ref()
+                    .filter(|_| lang == rust_anything::lang::Lang::Ts)
+                    .and_then(|m| {
+                        let wanted = rust_anything::bench_env::wanted_node(&m.root, &m.unit);
+                        rust_anything::bench_env::node_version().map(|v| (v, wanted))
+                    });
+                // Before the advice, which is read with this in mind.
+                let advice = lines.len() - 1;
+                lines.splice(
+                    advice..advice,
+                    rust_anything::bench_env::lines(
+                        rust_anything::bench_env::load_average(),
+                        cores,
+                        node.as_ref()
+                            .map(|(v, w)| (*v, w.as_ref().map(|(s, r)| (*s, r.as_str())))),
+                    ),
+                );
+                for line in lines {
                     say!("{line}");
                 }
             }
@@ -2630,6 +2681,14 @@ fn run() -> Result<ExitCode> {
                 say_raw!("{}", rust_anything::audit::text(&log));
             }
         }
+        Cmd::Cases { crate_dir, json } => {
+            let stats = rust_anything::cases::read(&crate_dir)?;
+            if json {
+                say!("{}", serde_json::to_string_pretty(&stats)?);
+            } else {
+                say_raw!("{}", rust_anything::cases::text(&stats));
+            }
+        }
         Cmd::Obligations {
             action: Some(action),
             ..
@@ -2768,7 +2827,9 @@ fn run() -> Result<ExitCode> {
                 } else {
                     say_raw!(
                         "{}",
-                        rust_anything::obligations::evidence::evidence_text(&found)
+                        rust_anything::obligations::evidence::evidence_text_for(
+                            &found, &repo, lang
+                        )
                     );
                 }
                 return Ok(ExitCode::SUCCESS);
@@ -3779,6 +3840,21 @@ mod tests {
                 "rust/x/python/x/_native.abi3.so is older than the crate's sources, so diff would test the previous port; run `rust-anything build rust/x` first"
             )),
             "stale_build"
+        );
+    }
+
+    #[test]
+    fn kept_result_errors_use_result_not_kept_error_code() {
+        assert_eq!(
+            error_code(&anyhow::anyhow!("no kept result `{}`", "a".repeat(64))),
+            "result_not_kept"
+        );
+        assert_eq!(
+            error_code(&anyhow::anyhow!(
+                "the kept result `{}` was changed after it was written",
+                "b".repeat(64)
+            )),
+            "result_not_kept"
         );
     }
 }

@@ -609,7 +609,15 @@ impl<'a> Visit<'a> for Collector {
                     // What `bridge` keeps for reading the environment (`lang::effects`), so
                     // `analyze` does not call the unit ready over the same calls.
                     (Some("process"), "cwd")
-                    | (Some("os"), "homedir" | "hostname" | "tmpdir" | "userInfo") => {
+                    | (
+                        Some("os"),
+                        "homedir"
+                        | "hostname"
+                        | "tmpdir"
+                        | "userInfo"
+                        | "cpus"
+                        | "availableParallelism",
+                    ) => {
                         self.add(Risk::SharedState, it.span);
                     }
                     (Some("Math"), "round")
@@ -709,7 +717,9 @@ impl<'a> Visit<'a> for Collector {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
-        if it.property.name == "env" && identifier(&it.object) == Some("process") {
+        if identifier(&it.object) == Some("process")
+            && matches!(it.property.name.as_str(), "env" | "pid" | "ppid")
+        {
             self.add(Risk::SharedState, it.span);
         }
         if matches!(it.property.name.as_str(), "indices" | "lastIndex") {
@@ -1009,7 +1019,14 @@ mod tests {
             ("export const a = () => process.env.HOME", Risk::SharedState),
             ("export const a = () => os.homedir()", Risk::SharedState),
             ("export const a = () => os.tmpdir()", Risk::SharedState),
+            ("export const a = () => os.cpus().length", Risk::SharedState),
+            (
+                "export const a = () => os.availableParallelism()",
+                Risk::SharedState,
+            ),
             ("export const a = () => process.cwd()", Risk::SharedState),
+            ("export const a = () => process.pid", Risk::SharedState),
+            ("export const a = () => process.ppid", Risk::SharedState),
             (
                 "export const a = () => process.hrtime()",
                 Risk::ClockAndRandom,

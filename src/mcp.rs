@@ -311,8 +311,9 @@ fn tool_result(name: &str, mut value: Value) -> Value {
 }
 
 /// Whether a tool that gives a verdict said no: `Some(true)` for a failed gate, a diff with
-/// failing cases or an untrustworthy recording, a replay with failures, a refused lift, drift, a
-/// `go` that stopped short of switching on; `None` for a tool with no verdict.
+/// failing cases or an untrustworthy recording, failing fuzz, selftest, or spec_check results, a
+/// replay (or front-door/wire check) with failures, a refused lift, drift, or a `go` that stopped
+/// short of switching on; `None` for a tool with no verdict.
 fn verdict_failed(name: &str, value: &Value) -> Option<bool> {
     Some(match name {
         "gate" => value["passed"] == false,
@@ -329,6 +330,12 @@ fn verdict_failed(name: &str, value: &Value) -> Option<bool> {
                     .as_array()
                     .is_some_and(|p| !p.is_empty())
         }
+        "fuzz" => value["failed"].as_u64().is_some_and(|n| n > 0),
+        "selftest" => value["passed"] == false,
+        "spec_check" => value["done"] == false,
+        "app_front_door" | "app_wire" => value["replay"]["failures"]
+            .as_array()
+            .is_some_and(|f| !f.is_empty()),
         "app_replay" => value["failures"].as_array().is_some_and(|f| !f.is_empty()),
         "app_lift" => value["lifted"] == false,
         "app_drift" => value["drifted"] == true,
@@ -915,6 +922,11 @@ const TOOL_META: &[ToolMeta] = &[
         [false, false, true, true],
     ),
     meta("map", "Map the port", [true, false, true, false]),
+    meta(
+        "cases",
+        "Summarize the recording",
+        [true, false, true, false],
+    ),
     meta("rules", "Port rules", [false, false, true, false]),
     meta("log", "Read the audit log", [true, false, true, false]),
     meta("package", "Lay out packages", [false, false, true, false]),
@@ -1020,7 +1032,7 @@ fn tool_schemas() -> Value {
             "description": "Regenerate a crate's bindings and its language wrapper (the JS loader, the Python package or the generated wrapper file) from the signatures in src/port.rs, after changing them, adding any new batch classes. Never touches port.rs.",
             "inputSchema": { "type": "object", "properties": {
                 "crate": crate_dir,
-                "batch": { "type": "array", "items": { "type": "string" }, "description": "Batch classes to add, `function:param`: the function runs over many `param` values kept in Rust, on all cores, in one call. A `<Function>Index` struct in port.rs replaces the default per-item loop." },
+                "batch": { "type": "array", "items": { "type": "string" }, "description": "Batch classes to add, `function:param`: the function runs over many `param` values kept in Rust, on all cores, in one call. A `<Function>Index` struct in port.rs replaces the default per-item loop. Pass `[]` to drop every batch of the crate and regenerate without them." },
             }, "required": ["crate"] },
         },
         {
@@ -1184,6 +1196,11 @@ fn tool_schemas() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "repo": { "type": "string", "description": "Repository root, or a crate folder made by `bridge`." }
             }, "required": ["repo"] },
+        },
+        {
+            "name": "cases",
+            "description": "What a recording holds, per function or class: cases, how many threw, the kinds of value each parameter took (string, number, bool, null, array, object, or a marker such as `$utf16`, `$bigint`, `$date`) and the kinds of result. Read-only; use it instead of scripting over cases.jsonl.",
+            "inputSchema": { "type": "object", "properties": { "crate": crate_dir }, "required": ["crate"] },
         },
         {
             "name": "rules",
@@ -1787,12 +1804,13 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             out
         }
         "refresh" => {
-            let batch = strings("batch")?;
+            // `batch` missing: a plain refresh; `[]`: drop every batch (`--no-batch`).
+            let batch = opt_string_list(args, "batch")?;
             let crate_dir = path("crate")?;
-            serde_json::to_value(if batch.is_empty() {
-                bridge::refresh(&crate_dir)?
-            } else {
-                bridge::add_batches_as(&crate_dir, &batch, "batch")?
+            serde_json::to_value(match batch.as_deref() {
+                None => bridge::refresh(&crate_dir)?,
+                Some([]) => bridge::drop_batches(&crate_dir)?,
+                Some(batch) => bridge::add_batches_as(&crate_dir, batch, "batch")?,
             })?
         }
         "profile" => {
@@ -1941,7 +1959,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 "schema": crate::state::schema("explore"),
                 "classes": graphs,
                 "summaries": graphs.iter().map(crate::explore::Graph::summary).collect::<Vec<_>>(),
-                "lines": graphs.iter().map(|g| crate::explore::summary_line(&g.summary())).collect::<Vec<_>>(),
+                "lines": graphs.iter().map(|g| crate::explore::summary_line(&g.summary(), crate::explore::Flags::Explore)).collect::<Vec<_>>(),
             })
         }
         "fuzz" => {
@@ -1985,6 +2003,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 strings("crates")?.into_iter().map(Into::into).collect();
             serde_json::to_value(crate::port_map::map(&path("repo")?, &crates)?)?
         }
+        "cases" => serde_json::to_value(crate::cases::read(&path("crate")?)?)?,
         "rules" => serde_json::to_value(crate::rules::add(&path("root")?, &strings("add")?)?)?,
         "log" => serde_json::to_value(crate::audit::read(&path("repo")?)?)?,
         "package" => {
@@ -2417,18 +2436,41 @@ mod tests {
         );
         assert_eq!(batch_clean["isError"], false);
         for (tool, value) in [
+            ("fuzz", json!({ "failed": 1 })),
+            ("selftest", json!({ "passed": false })),
+            ("spec_check", json!({ "done": false })),
+            (
+                "app_front_door",
+                json!({ "replay": { "failures": [{ "case": "a" }] } }),
+            ),
+            (
+                "app_wire",
+                json!({ "replay": { "failures": [{ "case": "a" }] } }),
+            ),
             ("app_replay", json!({ "failures": [{ "case": "a" }] })),
             ("app_lift", json!({ "lifted": false })),
             ("app_drift", json!({ "drifted": true })),
             ("go", json!({ "stage": "gate_failed" })),
             ("go", json!({ "stage": "thin" })),
         ] {
-            assert_eq!(tool_result(tool, value)["isError"], true, "{tool}");
+            let res = tool_result(tool, value);
+            assert_eq!(res["isError"], true, "{tool}: {res}");
+            assert_eq!(res["structuredContent"]["verdict"], "fail", "{tool}: {res}");
+            assert_eq!(res["structuredContent"]["ok"], false, "{tool}: {res}");
         }
-        assert_eq!(
-            tool_result("go", json!({ "stage": "on" }))["isError"],
-            false
-        );
+        for (tool, value) in [
+            ("fuzz", json!({ "failed": 0 })),
+            ("selftest", json!({ "passed": true })),
+            ("spec_check", json!({ "done": true })),
+            ("app_front_door", json!({ "replay": null })),
+            ("app_wire", json!({ "replay": { "failures": [] } })),
+            ("go", json!({ "stage": "on" })),
+        ] {
+            let res = tool_result(tool, value);
+            assert_eq!(res["isError"], false, "{tool}: {res}");
+            assert_eq!(res["structuredContent"]["verdict"], "pass", "{tool}: {res}");
+            assert_eq!(res["structuredContent"]["ok"], true, "{tool}: {res}");
+        }
         // Nothing was checked while the port is still to be written: not a pass.
         let waiting = tool_result("go", json!({ "stage": "waiting_for_port" }));
         assert_eq!(waiting["isError"], false);
@@ -3014,6 +3056,36 @@ mod tests {
     }
 
     #[test]
+    fn refresh_with_an_empty_batch_list_drops_the_crates_batches() {
+        let root = std::env::temp_dir().join(format!("ra-mcp-no-batch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("calc.py"),
+            "def add(a: int, b: int) -> int:\n    return a + b\n",
+        )
+        .unwrap();
+        let bridged = call(
+            "bridge",
+            &json!({ "root": root, "unit": "calc.py", "batch": ["add:a"] }),
+        )
+        .unwrap();
+        let dir = PathBuf::from(bridged["crate_dir"].as_str().unwrap());
+        assert_eq!(bridge::Manifest::load(&dir).unwrap().batches.len(), 1);
+
+        // No `batch` is a plain refresh: the batch stays.
+        call("refresh", &json!({ "crate": dir })).unwrap();
+        assert_eq!(bridge::Manifest::load(&dir).unwrap().batches.len(), 1);
+
+        let dropped = call("refresh", &json!({ "crate": dir, "batch": [] })).unwrap();
+        assert_eq!(dropped["dropped_allocator"], "mimalloc", "{dropped}");
+        assert!(bridge::Manifest::load(&dir).unwrap().batches.is_empty());
+        let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert!(!lib.contains("AddBatch"), "{lib}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn kind_profile_and_keep_reject_unknown_or_non_string_values() {
         assert_eq!(kind_arg(&json!({})).unwrap(), None);
         assert_eq!(kind_arg(&json!({ "kind": null })).unwrap(), None);
@@ -3124,6 +3196,7 @@ mod tests {
                 "shadow",
                 "map",
                 "log",
+                "cases",
                 "rules",
                 "package",
                 "gate",
