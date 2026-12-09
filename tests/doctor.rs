@@ -43,6 +43,7 @@ fn doctor_json_lists_every_check_with_a_fix_for_each_problem() {
         "java",
         "php",
         "mcp server",
+        "mcp on PATH",
     ] {
         assert!(names.contains(&name), "no {name} check in {names:?}");
     }

@@ -2502,15 +2502,18 @@ fn marker_counts(crate_dir: &Path) -> (usize, usize) {
 
 /// `a/b/../c` as `a/c`, without touching the disk.
 fn lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
-            std::path::Component::ParentDir => {
-                if !out.pop() {
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                } else {
                     out.push("..");
                 }
             }
-            std::path::Component::CurDir => {}
+            Component::CurDir => {}
             c => out.push(c.as_os_str()),
         }
     }
@@ -2570,8 +2573,19 @@ fn runtime_findings(
         scan.strings.get(n).map(|(_, s)| s)
     };
     let dir = file.parent().unwrap_or(crate_dir);
+    let contains = |base: &Path, target: &Path| {
+        if base.as_os_str().is_empty() {
+            matches!(
+                target.components().next(),
+                Some(std::path::Component::Normal(_))
+            )
+        } else {
+            target.starts_with(base)
+        }
+    };
     let inside = |target: &Path| {
-        target.starts_with(lexical(crate_dir)) || dep_root.is_some_and(|d| target.starts_with(d))
+        contains(&lexical(crate_dir), target)
+            || dep_root.is_some_and(|d| contains(&lexical(d), target))
     };
     if let Ok(re) = regex::Regex::new(r"\b(include_str|include_bytes|include)\s*!\s*\(") {
         for m in re.captures_iter(&scan.code) {
@@ -5620,5 +5634,55 @@ mod guard_tests {
     fn test_ranges_cover_only_the_item_under_the_attribute() {
         let code = "#[cfg(test)]\nuse a::b;\nfn keep() {}\n#[test]\nfn t() {\n    x();\n}\nfn keep2() {}\n#[cfg(test)]\nmod tests {\n    fn y() {}\n}\n";
         assert_eq!(test_ranges(code), vec![(1, 2), (4, 7), (9, 12)]);
+    }
+
+    #[test]
+    fn runtime_findings_rejects_outside_includes_under_dot_crate_dir_and_parent_runs() {
+        assert_eq!(
+            lexical(Path::new("src/../../../outside.txt")),
+            PathBuf::from("../../outside.txt")
+        );
+        assert_eq!(
+            lexical(Path::new("../../outside.txt")),
+            PathBuf::from("../../outside.txt")
+        );
+
+        for snippet in [
+            "pub static A: &str = include_str!(\"../../outside.txt\");\n",
+            "pub static B: &str = include_str!(\"../../../outside.txt\");\n",
+            "pub static C: &str = include_str!(\"/etc/passwd\");\n",
+            "#[path = \"../../../outside.rs\"] mod cheat;\n",
+        ] {
+            let scan = scan_rust(snippet, true);
+            let findings = runtime_findings(
+                Path::new("./src/lib.rs"),
+                Path::new("."),
+                None,
+                &[],
+                &scan,
+                None,
+            );
+            assert!(
+                findings.iter().any(|f| f.contains("outside the crate")),
+                "{snippet}: {findings:?}"
+            );
+        }
+
+        // Negative control: relative includes that remain within `.` pass.
+        for inside in [
+            "pub static D: &str = include_str!(\"table.txt\");\n",
+            "pub static E: &str = include_str!(\"../data.txt\");\n",
+        ] {
+            let scan = scan_rust(inside, true);
+            let findings = runtime_findings(
+                Path::new("./src/lib.rs"),
+                Path::new("."),
+                None,
+                &[],
+                &scan,
+                None,
+            );
+            assert!(findings.is_empty(), "{inside}: {findings:?}");
+        }
     }
 }

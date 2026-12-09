@@ -7,6 +7,85 @@
   Before, a quote inside one, or a backslash before its end, left a string open to the end of the
   line, so a `print` after it was not seen and the function was bridged; `\(...)` inside one,
   which is text, was read as code.
+- The effects scan (`bridge`, `analyze`, `profile`) reads a Kotlin block comment that holds another
+  one to its own end, as Kotlin does. Before, the first `*/` ended it, and a print or environment
+  read after the inner comment was taken for code, so the function was kept in Kotlin.
+- `explore` and the MCP `explore` tool name their own flags when a bound stops exploration:
+  "stopped at 3 states (`--states`)". Before, they named `record`'s `--explore-states` and
+  `--explore-depth`, which `explore` refuses (#1930 by @ifaizk5).
+- C: `getppid`, `geteuid`, `getgid` and `getegid` count as reading the process, as `getpid` and
+  `getuid` already did, in `analyze` and `bridge` (#1929, #1937 by @MannXo).
+- Python `record` keeps a call that writes an empty string (`sys.stdout.write("")`), alone or
+  beside printed text, as `stdout_empty` beside the printed text (an empty `stdout` when it
+  printed nothing). `diff` says how many cases made the write: a port's `stdout` string holds
+  text, not the calls that wrote it, so the write leaves nothing to compare and the generated
+  wrapper does not perform it for a caller whose replaced stream would see it — a stream that
+  raises on the write behaved differently from the original under a port, with no word (#1907
+  by @SPD-RYUK). The generated Python shadow counts the calls that made an empty write it could
+  not compare in `stats["uncompared_empty_writes"]` (one call counts once) and names the
+  function on stderr. Make a Python recording again to have the writes in it detected: one made
+  before this can hold post-call state yet omit them.
+- `record` names a class scenario it left out for running past the per-case limit by its class,
+  constructor arguments and calls, as `diff` names a class case that differs:
+  `Spin([[],[{"method":"run","args":[123456789]}]])`. The MCP `record` tool's `timed_out` gives it
+  as `{"fn": "Spin", "args": [ctor, calls]}`. Before, it printed `?(null)` and gave `null` for both.
+- `app replay` and the MCP `app_replay` tool refuse `--port` and `--timeout` for a library, as they
+  already refused `--build`: its cases replay through each unit's bindings, so neither applies.
+  Before, both were accepted and ignored, and the outcome was the one without them.
+- `app record` and `obligations --evidence` on a repository whose ledger lists no obligation
+  point to the ledger of that repository, quoted when its path has a space: "run `rust-anything
+  obligations '../my app'` to see which families could not be enumerated". `obligations --evidence
+  --lang python` also keeps `--lang python` in that command, so it shows the Python ledger the
+  report was built from, not the one detection or rust/obligations-source.toml picks. Before, they
+  said "run `rust-anything obligations`", which showed the ledger of the current folder. Rust
+  callers name the repository and the language with `evidence_text_for(&evidence, repo, lang)`;
+  `evidence_text(&evidence)` is unchanged.
+- Python `record` keeps stdout with a lone surrogate as U+FFFD, as the JS recorder does, so the
+  call is not dropped and a port's Rust `String` can match it; literal text such as `\udfff`
+  remains distinct (#1906).
+- The MCP `new` tool with `dir` `.` or `./` names the app after the folder the server runs in, as
+  `rust-anything new .` does. Before, it refused an empty folder with "`` is not a crate name" and
+  wrote nothing.
+- Python: a dict that reads like a recording marker, such as the MongoDB update
+  `{"$set": {"name": "x"}}` or a dict `{"$tuple": [1, 2]}`, stays a dict. `record` wrote it as it
+  was, then read it back as the value the marker stands for: a recorded call got a set where the
+  caller passed the dict, the bridge gave the app `set()` for a correct port's `{"$set": {...}}`, and
+  a port whose bridged function returned the tuple `(1, 2)` matched a recorded dict. Such a dict is
+  now written under `{"$object": ...}` in the recording and on the bridge, both ways; a port that
+  takes or returns `serde_json::Value` sees it so; a type of the port's own (a struct, a
+  `BTreeMap`) is read and written as before. Re-record Python units whose values hold such dicts,
+  and escape such a dict in a hand-written `--inputs` file.
+- The library function `tolerance::apply` compares `panic` fields as plain strings again, as
+  documented. Since #1699 it counted two different panic messages as a match for every language;
+  that relaxation now applies only to Go replay (`tolerance::apply_go`), where `diff` and `gate`
+  behave as before.
+- `doctor` checks that `rust-anything` is on PATH, where the plugin's MCP config
+  (`plugin/.mcp.json`) starts it, and says to `npm install -g rust-anything` when it is not; the
+  install docs say to put that line in a cloud environment's setup script. On Windows it points to
+  Scoop or Cargo, since the plugin cannot start npm's `.cmd` shim, and a file on PATH that is not
+  executable does not count (#1901 by @kolinabir).
+- `cases <crate>` and the MCP `cases` tool summarize a recording per function: cases, how many
+  threw, the kinds of value each parameter took (string, number, bool, null, array with its item
+  kinds, object, or a marker such as `$utf16`, `$bigint`, `$date`) and the kinds of result, with
+  a `Class.method` entry for each method of a class and `--json` (#1900 by @kolinabir).
+- `diff` keeps the first 20 mismatches in `.rust-anything/last-diff.json` and enough more that
+  every difference group has up to 3, so a group the first 20 do not reach can be read from the
+  file. Before, it kept the first 20 mismatches only (#1898 by @kolinabir).
+- `analyze`, `obligations` and `map` on a Java repository are 2.9 to 8x faster, with the same
+  output: an import that names no file no longer scans every path of the workspace for its
+  folder's first file; a table built once answers it. Guava (median of 3, busy macOS machine):
+  `analyze --json` 19.4 s to 6.7 s, `obligations --json` 32.2 s to 6.4 s, `map --json` 40.7 s to
+  4.9 s, byte-identical output (#1897 by @kolinabir).
+- `refresh --no-batch` drops a crate's batches and regenerates its bindings without them, where a
+  refused batch needed a hand edit of `rust-anything.json`. The refusal "batch results must be
+  numbers, booleans or strings" now says how to drop the batch. The MCP `refresh` tool drops them
+  with `batch: []`. Dropping says that the global allocator batches install goes too, and
+  removes the Java and Kotlin batch classes the batches wrote (#1896 by @kolinabir).
+- `bench` names the load average and, for TS/JS, the Node version it ran under, below its table,
+  and warns when the load is at least the core count (the timings include other work) or when
+  `node` is outside `engines.node` in the original's `package.json` (else `.nvmrc`), since the
+  original's time then is not what the project sees. A range it cannot read, such as `lts/*`, gets
+  no warning (#1895 by @kolinabir).
 - `map` shows the last gate outcome for every port in its Markdown report and marks
   results from an earlier port version (#1893 by @jakezwang).
 - `spec check` and the MCP `spec_check` tool report the path when `spec/SPEC.md`

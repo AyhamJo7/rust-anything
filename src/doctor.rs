@@ -259,6 +259,10 @@ pub fn run() -> Report {
         checks.push(adb.join().expect("the adb probe panicked"));
         checks.push(build_tools.join().expect("the build-tools probe panicked"));
         checks.push(mcp.join().expect("the MCP self-test panicked"));
+        checks.push(mcp_on_path(
+            which(&format!("{NAME}{}", std::env::consts::EXE_SUFFIX)),
+            Platform::HERE,
+        ));
         checks.extend(sandbox.join().expect("the sandbox probe panicked"));
         checks
     });
@@ -589,9 +593,27 @@ pub(crate) fn is_jvm_options_notice(line: &str) -> bool {
 }
 
 fn which(program: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
+    which_in(&std::env::var_os("PATH")?, program)
+}
+
+/// The first file named `program` in the `path` directories; on Unix it must be executable, as
+/// a launcher would need.
+fn which_in(path: &std::ffi::OsStr, program: &str) -> Option<PathBuf> {
+    std::env::split_paths(path)
         .map(|dir| dir.join(program))
-        .find(|p| p.is_file())
+        .find(|p| p.is_file() && is_executable(p))
+}
+
+#[cfg(unix)]
+fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata()
+        .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &Path) -> bool {
+    true
 }
 
 /// Whether `php -m` lists the `FFI` extension.
@@ -901,6 +923,49 @@ fn mcp_self_test(exe: &Path) -> Check {
             format!(
                 "run `{} mcp` by hand and look at what it prints; reinstall with `cargo install rust-anything`",
                 quoted(exe)
+            )
+        }),
+    }
+}
+
+/// Whether `rust-anything`, which the plugin's MCP config launches from PATH, is on PATH. Not
+/// required: the self-test above runs this very binary, which may sit outside PATH.
+fn mcp_on_path(found: Option<PathBuf>, platform: Platform) -> Check {
+    let (status, detail) = match &found {
+        Some(path) => (
+            Status::Ok,
+            format!("{NAME} is on PATH at {}", path.display()),
+        ),
+        None => (
+            Status::Missing,
+            format!(
+                "{NAME} is not on PATH, so the plugin's MCP config (`plugin/.mcp.json`) cannot start `{NAME} mcp`"
+            ),
+        ),
+    };
+    Check {
+        name: "mcp on PATH".into(),
+        status,
+        required: false,
+        detail,
+        fix: (status != Status::Ok).then(|| {
+            let (install, dirs) = match platform {
+                // npm's Windows shim is a .cmd; a bare spawn of rust-anything does not run it.
+                Platform::Windows => (
+                    "scoop bucket add erkamyaman https://github.com/erkamyaman/scoop-bucket, then \
+                     scoop install erkamyaman/rust-anything  (or cargo install rust-anything; npm's \
+                     `.cmd` shim does not start from the plugin's MCP config)",
+                    "cargo's bin",
+                ),
+                _ => (
+                    "npm install -g rust-anything  (or cargo install rust-anything; in a cloud \
+                     environment, put it in the setup script)",
+                    "cargo's bin, npm's global bin",
+                ),
+            };
+            format!(
+                "{install}. If it is installed, put its directory ({dirs}) on the PATH the plugin \
+                 runs with"
             )
         }),
     }
@@ -1521,6 +1586,50 @@ mod tests {
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json["ok"], false);
         assert_eq!(json["checks"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn mcp_on_path_is_ok_when_found_and_says_how_to_install_when_not() {
+        let found = mcp_on_path(
+            Some(PathBuf::from("/usr/bin/rust-anything")),
+            Platform::Other,
+        );
+        assert_eq!(found.status, Status::Ok);
+        assert!(found.fix.is_none() && !found.required);
+        let missing = mcp_on_path(None, Platform::Other);
+        assert_eq!(missing.status, Status::Missing);
+        assert!(missing.detail.contains("not on PATH"));
+        let fix = missing.fix.unwrap();
+        assert!(fix.contains("npm install -g rust-anything"));
+        assert!(fix.contains("npm's global bin"), "{fix}");
+    }
+
+    #[test]
+    fn mcp_on_path_does_not_suggest_npm_on_windows() {
+        let fix = mcp_on_path(None, Platform::Windows).fix.unwrap();
+        assert!(!fix.contains("npm install"), "{fix}");
+        assert!(
+            fix.contains("scoop install") && fix.contains("cargo install"),
+            "{fix}"
+        );
+        assert!(fix.contains("scoop bucket add erkamyaman"), "{fix}");
+        assert!(fix.contains("(cargo's bin)"), "{fix}");
+        assert!(!fix.contains("npm's global bin"), "{fix}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn which_in_skips_a_file_that_is_not_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ra-which-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tool");
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(which_in(dir.as_os_str(), "tool"), None);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(which_in(dir.as_os_str(), "tool"), Some(file));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

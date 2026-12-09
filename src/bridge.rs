@@ -1896,17 +1896,70 @@ pub fn add_batches(crate_dir: &Path, specs: &[String]) -> Result<Refreshed> {
 /// `add_batches`, naming the option as the caller spells it: `--batch` on the command line,
 /// `batch` for the MCP tool.
 pub fn add_batches_as(crate_dir: &Path, specs: &[String], flag: &str) -> Result<Refreshed> {
-    let path = crate_dir.join(MANIFEST);
-    let before = std::fs::read_to_string(&path).with_context(|| format!("{}", path.display()))?;
-    let mut manifest = Manifest::load(crate_dir)?;
+    let manifest = Manifest::load(crate_dir)?;
     if !specs.is_empty() {
         ensure_batch_support(manifest.language, manifest.kind, flag)?;
     }
-    for b in parse_batches(specs, flag)? {
-        if !manifest.batches.contains(&b) {
-            manifest.batches.push(b);
+    let batches = parse_batches(specs, flag)?;
+    edit_manifest_and_refresh(crate_dir, |manifest| {
+        for b in batches {
+            if !manifest.batches.contains(&b) {
+                manifest.batches.push(b);
+            }
         }
+    })
+}
+
+/// Drops every batch of a bridged crate, then regenerates its bindings (`refresh --no-batch`).
+pub fn drop_batches(crate_dir: &Path) -> Result<Refreshed> {
+    let manifest = Manifest::load(crate_dir)?;
+    let allocator = global_allocator(&manifest).map(|a| match a {
+        Allocator::Mimalloc => "mimalloc",
+        Allocator::RustyAlloc => "rusty_alloc",
+    });
+    // A Java batch class is a file of its own, which the regenerated library no longer backs
+    // (`UnsatisfiedLinkError`); the other languages keep theirs inside the wrapper file that
+    // `refresh` rewrites. Only the files the batches wrote are removed.
+    let stale = if manifest.kind == Kind::Ffi
+        && matches!(
+            manifest.language,
+            crate::lang::Lang::Java | crate::lang::Lang::Kotlin
+        ) {
+        crate::codegen_batch_native::java_paths(&manifest)
+    } else {
+        Vec::new()
+    };
+    let mut refreshed = edit_manifest_and_refresh(crate_dir, |manifest| manifest.batches.clear())?;
+    // Every file is tried: the batches are gone from the manifest now, so a second run would not
+    // find the ones that failed.
+    let failed: Vec<String> = stale
+        .into_iter()
+        .filter(|path| {
+            std::fs::remove_file(crate_dir.join(path))
+                .is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+        })
+        .collect();
+    if !failed.is_empty() {
+        bail!(
+            "the batches were dropped, but removing {} failed (delete {} by hand)",
+            failed.join(", "),
+            if failed.len() == 1 { "it" } else { "them" }
+        );
     }
+    refreshed.dropped_allocator = allocator;
+    Ok(refreshed)
+}
+
+/// Applies `edit` to the manifest, then regenerates the bindings; if they cannot be generated
+/// the crate is left as it was.
+fn edit_manifest_and_refresh(
+    crate_dir: &Path,
+    edit: impl FnOnce(&mut Manifest),
+) -> Result<Refreshed> {
+    let path = crate_dir.join(MANIFEST);
+    let before = std::fs::read_to_string(&path).with_context(|| format!("{}", path.display()))?;
+    let mut manifest = Manifest::load(crate_dir)?;
+    edit(&mut manifest);
     if let Some(written) = manifest.root_written.clone() {
         manifest.root = written;
     }
@@ -2146,6 +2199,9 @@ pub struct Refreshed {
     /// Bound functions that match no export of the original, by Rust name: a `pub` helper in
     /// `port.rs` that is now part of the bridged API.
     pub not_exports: Vec<String>,
+    /// The global allocator that went with the batches (`refresh --no-batch`), when the crate set one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dropped_allocator: Option<&'static str>,
 }
 
 /// Regenerates the binding layer (`lib.rs`, `index.cjs`, `js.rs`) from the signatures in
@@ -2168,6 +2224,7 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
             functions: manifest.exports.iter().map(|f| f.name.clone()).collect(),
             files: files.into_iter().map(|(p, _)| p).collect(),
             not_exports: Vec::new(),
+            dropped_allocator: None,
         });
     }
     if manifest.kind == Kind::Ffi {
@@ -2192,6 +2249,7 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
             functions: api.functions.iter().map(|f| f.js_name.clone()).collect(),
             files: files.into_iter().map(|(p, _)| p).collect(),
             not_exports: not_exports(&manifest, &api),
+            dropped_allocator: None,
         });
     }
     let port =
@@ -2241,6 +2299,7 @@ pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
             .collect(),
         files: files.into_iter().map(|(p, _)| p).collect(),
         not_exports: not_exports(&manifest, &fns),
+        dropped_allocator: None,
     })
 }
 
