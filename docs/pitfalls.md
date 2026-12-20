@@ -116,7 +116,10 @@ found an alias (`_alias = _cwd`), a helper defined under `if` or `try`, a helper
 (`_here = str.upper`, a second `def`) and class methods, each a different answer from the module
 Python runs. A call resolves to what the module binds once it has run, read in order, and a binding
 that may not run adds to the name instead of replacing it. A chain ("calls `x`, which reads ...")
-is a state reason for `lang::holds_state`, as its last link is.
+is a state reason for `lang::holds_state`, as its last link is. A second review found the stores the scan read one way: a
+bare annotation (`_cwd: object`) erased the helper, `(_cwd)`, `a = b = _cwd` and
+`a, b = _cwd, str` lost it, and an import of the same name kept it. The scan now reads every
+target and value as the import pass does (`target_work`); a new store form goes into both.
 
 **`bridge` scaffolded a function as pure that read a singleton of another unit.**
 `LocaleManager.instance()` lived outside the bridged package, so no function of the unit took or
