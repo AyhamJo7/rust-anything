@@ -16,7 +16,9 @@ to read `src/harness.rs` or `src/fuzz.rs` to learn them.
    also get the regex traps (Turkish i, the Kelvin sign, joiners, non-ASCII digits and spaces).
 3. **Constants** (TS/JS and Python): up to `--count` inputs per function, at most 200, around the
    constants written in the original: each number and its neighbours, and texts and lists of those
-   lengths. When the declared types allow at most 200 calls (or `--count`, if higher), all of them
+   lengths. A Python number compared with `ord(c)`, or with a name the function assigns from
+   `ord(...)`, gives the characters with those code points instead (`ucs < 32` gives `"\x1f"`,
+   `" "` and `"!"`). When the declared types allow at most 200 calls (or `--count`, if higher), all of them
    are recorded instead. `--count 0` adds none.
 4. **Your inputs**: `--inputs` lines and `--from-tests` calls. A string argument of an `--inputs`
    line that holds JSON (or base64 JSON) also gets calls with its inner values changed.

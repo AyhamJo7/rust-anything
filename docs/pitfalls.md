@@ -322,6 +322,11 @@ a front door with `cargo`.
 on every POST, so the second recording run started from the first one's writes. Record servers
 that write files with `--fresh <path>`, and `--pace` when they do work after answering.
 
+**A code point was read as a length.** An integer near a `str` parameter gave texts of that
+many characters, the rule for `len(s) == 12`. wcwidth compares `ucs = ord(wc)` with 32, `0x7F` and
+`0xA0`, so it got texts of 31 to 33 letters, `ord()` refused them, and no control character was
+recorded. Read what a constant is compared with before choosing what input it makes.
+
 **A recorder took an `IntEnum` member for its value.** The Python `enc` handled `str` and `int`
 first, and a member of an `IntEnum`, `IntFlag` or `StrEnum` is both, so `Level.HIGH` was recorded
 as `2` and a port returning `2` passed `diff`, while a plain `Enum` member was already an object.
