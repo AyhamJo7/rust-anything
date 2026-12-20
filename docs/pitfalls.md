@@ -327,7 +327,9 @@ first, and a member of an `IntEnum`, `IntFlag` or `StrEnum` is both, so `Level.H
 as `2` and a port returning `2` passed `diff`, while a plain `Enum` member was already an object.
 A shortcut for a built-in type has to leave out the subclasses that carry more than the value.
 Which way a value goes decides it: arguments replayed into the original (the `--from-tests` hook,
-the shadow's journal) keep the value (`enc(..., values=True)`), results do not.
+the shadow's journal) keep the value (`enc(..., values=True)`), results do not. The fix covered
+the scalar shortcuts only, and a `tuple` enum's member still left as a `$tuple`: a check added
+to some branches of one function belongs on each branch the same value can reach.
 
 **A clock in whole seconds was recorded as fixed text.** `app record` ran each case twice in a
 row, so `int(time.time())` was the same in both runs, the recording listed no noise, and the

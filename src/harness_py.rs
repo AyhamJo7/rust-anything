@@ -532,8 +532,8 @@ def enc(v, stack=(), qualify=False, values=False):
         return v
     # A member of an IntEnum, IntFlag or StrEnum equals its value but is not it: a caller reads its
     # name and repr, so it is kept as an object, as a member of a plain Enum is, past every shortcut
-    # for a value type (str, int, float, path). `values` is for arguments that go back to the
-    # original, which takes the value.
+    # for a value type (str, int, float, path) and every container (a `tuple` enum's member is no
+    # plain tuple). `values` is for arguments that go back to the original, which takes the value.
     member = not values and isinstance(v, enum.Enum)
     if isinstance(v, str) and not member:
         return enc_str(v)
@@ -563,15 +563,15 @@ def enc(v, stack=(), qualify=False, values=False):
     if any(v is s for s in stack):
         return {"$cycle": True}
     stack = stack + (v,)
-    if isinstance(v, list):
+    if isinstance(v, list) and not member:
         return [enc(x, stack, qualify, values) for x in v]
-    if isinstance(v, tuple):
+    if isinstance(v, tuple) and not member:
         return {"$tuple": [enc(x, stack, qualify, values) for x in v]}
-    if isinstance(v, (set, frozenset)):
+    if isinstance(v, (set, frozenset)) and not member:
         return {"$set": sorted((enc(x, stack, qualify, values) for x in v), key=json.dumps)}
-    if isinstance(v, (bytes, bytearray, memoryview)):
+    if isinstance(v, (bytes, bytearray, memoryview)) and not member:
         return {"$bytes": list(bytes(v))}
-    if isinstance(v, dict):
+    if isinstance(v, dict) and not member:
         keys = [enc(k, stack, qualify, values) for k in v]
         if all(isinstance(k, str) for k in keys):
             plain = {k: enc(x, stack, qualify, values) for k, x in zip(keys, v.values())}
@@ -2131,9 +2131,18 @@ class Perm(enum.IntFlag):
     W = 2
 class Ratio(float, enum.Enum):
     HALF = 0.5
+class Pair(tuple, enum.Enum):
+    BOTH = (1, 2)
+Listed = enum.Enum("Listed", [("ONE", [1])], type=list)
+Frozen = enum.Enum("Frozen", [("ONE", frozenset({1}))], type=frozenset)
+Raw = enum.Enum("Raw", [("X", b"x")], type=bytes)
+Keyed = enum.Enum("Keyed", [("A", {"a": 1})], type=dict)
 # Each member equals its value, and a port that returns the value must not match it.
 for label, member, value in [("int_enum", Level.HIGH, 2), ("str_enum", Color.RED, "red"),
-                             ("int_flag", Perm.R | Perm.W, 6), ("float_enum", Ratio.HALF, 0.5)]:
+                             ("int_flag", Perm.R | Perm.W, 6), ("float_enum", Ratio.HALF, 0.5),
+                             ("tuple_enum", Pair.BOTH, (1, 2)), ("list_enum", Listed.ONE, [1]),
+                             ("frozenset_enum", Frozen.ONE, frozenset({1})),
+                             ("bytes_enum", Raw.X, b"x"), ("dict_enum", Keyed.A, {"a": 1})]:
     out[f"{label}_member_is_not_its_value"] = (
         member == value
         and m.enc(member) != m.enc(value)
