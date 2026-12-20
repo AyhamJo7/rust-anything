@@ -737,3 +737,82 @@ fn a_nested_method_keeps_the_sibling_top_level_export_usable() {
         "{kept:?}"
     );
 }
+
+const PY_CONSTANTS: &str = r#"import os
+
+
+def resolve_terminal(term_program=True):
+    if term_program is True:
+        term_program = os.environ.get("TERM_PROGRAM", "")
+    return term_program or None
+
+
+def double(n: int) -> int:
+    return n * 2
+"#;
+
+const PY_WIDTH: &str = r#"from os.path import basename
+
+from . import _constants
+from ._constants import double, resolve_terminal
+from pkg._constants import resolve_terminal as resolved
+
+
+def by_name(text: str) -> int:
+    return len(text) + (1 if resolve_terminal() else 0)
+
+
+def by_module(text: str) -> int:
+    return len(text) + (1 if _constants.resolve_terminal() else 0)
+
+
+def by_package(text: str) -> int:
+    return len(text) + (1 if resolved() else 0)
+
+
+def through_pure(text: str) -> int:
+    return double(len(text))
+
+
+def stdlib(text: str) -> str:
+    return basename(text)
+"#;
+
+const PY_OTHER_PATH: &str = r#"import os
+
+
+def basename(p):
+    return os.environ.get("HOME", "") + p
+"#;
+
+#[test]
+fn a_python_function_that_reads_the_environment_through_another_module_stays() {
+    // wcwidth's `wcstwidth` calls `resolve_terminal` from `._constants`, which reads
+    // `TERM_PROGRAM`; only the unit's own module was followed, so it was bridged.
+    let root = project(
+        "python-cross-module",
+        &[
+            ("src/pkg/__init__.py", ""),
+            ("src/pkg/_constants.py", PY_CONSTANTS),
+            ("src/pkg/width.py", PY_WIDTH),
+            // A project module named like the standard one: `os.path.basename` is not it.
+            ("src/other/path.py", PY_OTHER_PATH),
+        ],
+    );
+    let result = bridge_unit(Lang::Python, &root, "src/pkg/width.py");
+    let _ = std::fs::remove_dir_all(&root);
+
+    let (mut exports, kept) = result.unwrap();
+    exports.sort();
+    assert_eq!(exports, ["stdlib", "through_pure"], "{kept:?}");
+    for name in ["by_name", "by_module", "by_package"] {
+        let reason = kept
+            .iter()
+            .find(|k| k.starts_with(&format!("{name}: ")))
+            .unwrap_or_else(|| panic!("{name} is kept: {kept:?}"));
+        assert!(
+            reason.contains("calls `_constants.resolve_terminal`, which reads the environment"),
+            "{reason}"
+        );
+    }
+}

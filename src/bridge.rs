@@ -1098,8 +1098,18 @@ fn is_call_to(call: &str, f: &ExportedFn) -> bool {
         .prototype
         .as_deref()
         .and_then(|p| p.split('(').next())
-        .unwrap_or(&f.name);
+        .map(str::to_string)
+        .or_else(|| python_qualified(f))
+        .unwrap_or_else(|| f.name.clone());
     qualified == call || qualified.ends_with(&format!(".{call}"))
+}
+
+/// A Python function's name with the module its file is: `src/pkg/_constants.py` gives
+/// `src.pkg._constants.resolve_terminal`, which the call `_constants.resolve_terminal` ends.
+fn python_qualified(f: &ExportedFn) -> Option<String> {
+    let module = f.file.strip_suffix(".py")?.replace(['/', '\\'], ".");
+    let module = module.strip_suffix(".__init__").unwrap_or(&module);
+    Some(format!("{module}.{}", f.name))
 }
 
 /// The class a PHP static method belongs to (`Acme\Text\Words::count` -> `Acme\Text\Words`).

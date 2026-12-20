@@ -3053,6 +3053,7 @@ pub fn exports_in(
     };
     let entry = entry_calls(root, source, path.ends_with("__main__.py"));
     let aliases = module_bindings(root, source);
+    let project = ProjectImports::of(root, source, path);
     let containers = module_container_names(root, source);
     let mut container_bindings = HashMap::new();
     // A class crosses as one unit. Its constructor and methods can write the
@@ -3119,6 +3120,7 @@ pub fn exports_in(
                     f.blocker = shared_state_blocker(definition);
                 }
                 f.warnings = function_warnings(definition, source, &loggers, &aliases);
+                f.calls = project.calls(definition, source);
                 let parser = definition
                     .child_by_field_name("return_type")
                     .is_some_and(|t| text(t, source).ends_with("ArgumentParser"));
@@ -3539,6 +3541,116 @@ fn machine_read_reason(node: Node, resolved: &str) -> Option<String> {
         ));
     }
     super::effects::environment_call_reason(super::Lang::Python, resolved)
+}
+
+/// The names a module imports from its own project, for the calls `bridge` follows into the
+/// project's other files (`ExportedFn::calls`, matched by `bridge::outside_state`): wcwidth's
+/// `wcstwidth` calls `resolve_terminal` from `._constants`, which reads `TERM_PROGRAM`. A relative
+/// import is the project's, and so is an absolute one whose first package is a folder of the unit's
+/// path.
+#[derive(Default)]
+struct ProjectImports {
+    /// A local name and the call it stands for: `resolve_terminal` -> `_constants.resolve_terminal`.
+    functions: HashMap<String, String>,
+    /// A local name bound to a module: `_constants` after `from . import _constants`.
+    modules: HashMap<String, String>,
+}
+
+impl ProjectImports {
+    fn of(root: Node, source: &str, path: &str) -> Self {
+        let folders: Vec<&str> = path.split(['/', '\\']).collect();
+        let folders = &folders[..folders.len().saturating_sub(1)];
+        let mut out = Self::default();
+        for node in named_children(root) {
+            match node.kind() {
+                "import_from_statement" => {
+                    let Some(module) = node.child_by_field_name("module_name") else {
+                        continue;
+                    };
+                    let module = text(module, source);
+                    let rest = module.trim_start_matches('.');
+                    let first = rest.split('.').next().unwrap_or(rest);
+                    if rest.len() == module.len() && !folders.contains(&first) {
+                        continue;
+                    }
+                    let last = rest.rsplit('.').next().unwrap_or(rest);
+                    let mut cursor = node.walk();
+                    for name in node.children_by_field_name("name", &mut cursor) {
+                        let (orig, local) = match name.kind() {
+                            "aliased_import" => (
+                                name.child_by_field_name("name"),
+                                name.child_by_field_name("alias"),
+                            ),
+                            _ => (Some(name), Some(name)),
+                        };
+                        let (Some(orig), Some(local)) = (orig, local) else {
+                            continue;
+                        };
+                        let (orig, local) = (text(orig, source), text(local, source));
+                        // `from . import m` and `from .pkg import m` may bind a module.
+                        out.modules.insert(local.to_string(), orig.to_string());
+                        if !last.is_empty() {
+                            out.functions
+                                .insert(local.to_string(), format!("{last}.{orig}"));
+                        }
+                    }
+                }
+                "import_statement" => {
+                    for item in named_children(node) {
+                        let (dotted, local) = match item.kind() {
+                            "aliased_import" => (
+                                item.child_by_field_name("name"),
+                                item.child_by_field_name("alias"),
+                            ),
+                            _ => continue,
+                        };
+                        let (Some(dotted), Some(local)) = (dotted, local) else {
+                            continue;
+                        };
+                        let dotted = text(dotted, source);
+                        let first = dotted.split('.').next().unwrap_or(dotted);
+                        if folders.contains(&first) {
+                            let last = dotted.rsplit('.').next().unwrap_or(dotted);
+                            out.modules
+                                .insert(text(local, source).to_string(), last.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The calls of `definition` into the project's other modules, as `module.name`.
+    fn calls(&self, definition: Node, source: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        if self.functions.is_empty() && self.modules.is_empty() {
+            return out;
+        }
+        syntax::walk(definition, |node| {
+            let Some(called) = (node.kind() == "call")
+                .then(|| node.child_by_field_name("function"))
+                .flatten()
+            else {
+                return;
+            };
+            let call = match called.kind() {
+                "identifier" => self.functions.get(text(called, source)).cloned(),
+                "attribute" => called
+                    .child_by_field_name("object")
+                    .filter(|o| o.kind() == "identifier")
+                    .and_then(|o| self.modules.get(text(o, source)))
+                    .zip(called.child_by_field_name("attribute"))
+                    .map(|(module, name)| format!("{module}.{}", text(name, source))),
+                _ => None,
+            };
+            if let Some(call) = call.filter(|c| !out.contains(c)) {
+                out.push(call);
+            }
+        });
+        out
+    }
 }
 
 fn imported_environment_read(
