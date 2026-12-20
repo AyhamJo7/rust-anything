@@ -340,32 +340,58 @@ fn python_call(node: tree_sitter::Node, source: &str, name: &str) -> bool {
 }
 
 /// A name its function (or the module) assigns from `ord(...)`: `ucs` in `ucs < 32` after
-/// `ucs = ord(wc) if wc else 0`.
+/// `ucs = ord(wc) if wc else 0`. Only an assignment of that same scope counts, not one in a nested
+/// function or class, and only when the value is the call (or a branch of a conditional is):
+/// `total = sum(ord(c) for c in s)` is not a code point.
 fn bound_to_ord(side: tree_sitter::Node, source: &str) -> bool {
     if side.kind() != "identifier" {
         return false;
     }
     let name = syntax::text(side, source);
-    let mut scope = side;
-    while let Some(parent) = scope.parent() {
-        scope = parent;
-        if parent.kind() == "function_definition" {
-            break;
-        }
-    }
+    let scope = python_scope(side);
     let mut found = false;
     syntax::walk(scope, |node| {
-        if found || node.kind() != "assignment" {
+        if found || node.kind() != "assignment" || python_scope(node).id() != scope.id() {
             return;
         }
         let named = node
             .child_by_field_name("left")
             .is_some_and(|l| l.kind() == "identifier" && syntax::text(l, source) == name);
-        if let Some(right) = node.child_by_field_name("right").filter(|_| named) {
-            syntax::walk(right, |n| found |= python_call(n, source, "ord"));
-        }
+        found = named
+            && node
+                .child_by_field_name("right")
+                .is_some_and(|right| ord_value(right, source));
     });
     found
+}
+
+/// The function or class a node belongs to, or the module.
+fn python_scope(node: tree_sitter::Node) -> tree_sitter::Node {
+    let mut scope = node;
+    while let Some(parent) = scope.parent() {
+        scope = parent;
+        if matches!(parent.kind(), "function_definition" | "class_definition") {
+            break;
+        }
+    }
+    scope
+}
+
+/// `ord(c)`, in parentheses or as a branch of a conditional (`ord(wc) if wc else 0`).
+fn ord_value(node: tree_sitter::Node, source: &str) -> bool {
+    match node.kind() {
+        "parenthesized_expression" => syntax::named_children(node)
+            .first()
+            .is_some_and(|inner| ord_value(*inner, source)),
+        "conditional_expression" => {
+            let parts = syntax::named_children(node);
+            [parts.first(), parts.get(2)]
+                .into_iter()
+                .flatten()
+                .any(|branch| ord_value(*branch, source))
+        }
+        _ => python_call(node, source, "ord"),
+    }
 }
 
 fn python_text(node: tree_sitter::Node, source: &str) -> Option<String> {
@@ -1818,6 +1844,22 @@ mod tests {
             !texts.iter().any(|t| (31..=33).contains(&t.chars().count())),
             "{texts:?}"
         );
+    }
+
+    #[test]
+    fn a_code_point_name_is_read_in_its_own_scope_from_the_call_itself() {
+        // Review of #2769: a sum of code points is no code point, and an `ord` assignment in a
+        // nested function, a method or a function below does not reach the comparison.
+        let source = "def total(s, c):\n    total = sum(ord(x) for x in s)\n    if total > 100:\n        return 1\n    def helper(x):\n        n = ord(x)\n        return n\n    n = s.count(c)\n    if n < 70:\n        return 2\n    p = (ord(c))\n    return p == 0x41\n\n\nclass Table:\n    k = ord(\"a\")\n\n    def lookup(self, c):\n        k = ord(c)\n        return k\n\n\ndef scan(c):\n    k = ord(c)\n    return k\n\n\nk = 3\nif k < 90:\n    k = 4\n";
+        let c = of_source(Lang::Python, "unit.py", source).unwrap();
+        for (n, r) in [
+            (100, Role::Compared),
+            (70, Role::Compared),
+            (0x41, Role::CodePoint),
+            (90, Role::Compared),
+        ] {
+            assert_eq!(role(&c, &Literal::Int(n)), Some(r), "{n}: {c:?}");
+        }
     }
 
     #[test]
