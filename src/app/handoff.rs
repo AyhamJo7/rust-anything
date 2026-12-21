@@ -6,9 +6,9 @@ use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
 use super::{
-    CaseMeta, Config, Expect, FRESH_DIR, NoiseKind, Normalizers, Problem, Run, Spec, Status,
-    cases_dir, check_timeout, compare_with, load_specs, redact_repo_bytes, repo_forms, run_in,
-    settle, shell_split, temp_dir, wait_between_passes, walk_files, wild_in,
+    Config, Expect, FRESH_DIR, NoiseKind, Normalizers, Problem, Recorded, Run, Spec, Status,
+    cases_dir, check_timeout, compare_with, load_specs, run_in, settle, shell_split, temp_dir,
+    wait_between_passes, walk_files,
 };
 use crate::analyze::par_map;
 use crate::effects::EffectsConfig;
@@ -33,7 +33,7 @@ pub struct Difference {
     pub problems: Vec<Problem>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Outcome {
     pub build: Vec<String>,
     pub states: usize,
@@ -48,10 +48,13 @@ pub struct Outcome {
     pub readers: usize,
     pub pairs_found: usize,
     pub pairs: usize,
+    pub build_pairs: usize,
     pub reads_tried: usize,
     pub reads_possible: usize,
     pub unstable: usize,
     pub rollback_pairs: usize,
+    #[serde(skip)]
+    rollback_not_written: usize,
     pub build_reads_original: Vec<Difference>,
     pub original_reads_build: Vec<Difference>,
 }
@@ -83,7 +86,7 @@ impl Outcome {
             (
                 "The build reads what the original wrote",
                 &self.build_reads_original,
-                self.pairs,
+                self.build_pairs,
             ),
             (
                 "The original reads what the build wrote (a rollback)",
@@ -129,7 +132,11 @@ impl Outcome {
             ),
             (
                 &self.not_read_back,
-                "Not checked, no recorded case's answer shows the write (record one that reads it back with `app record --inputs`)",
+                if self.reads_tried < self.reads_possible {
+                    "Not checked, none of the cases tried shows the write in its answer"
+                } else {
+                    "Not checked, no recorded case's answer shows the write (record one that reads it back with `app record --inputs`)"
+                },
             ),
         ] {
             if !names.is_empty() {
@@ -157,11 +164,67 @@ impl Outcome {
                 count(self.unstable, "pair")
             ));
         }
+        for (what, left) in [
+            ("the build's answer", self.pairs - self.build_pairs),
+            (
+                "the rollback",
+                self.pairs - self.rollback_pairs - self.rollback_not_written,
+            ),
+        ] {
+            if left > 0 {
+                lines.push(format!(
+                    "Left out, {what} changed from one run to the next: {}",
+                    count(left, "pair")
+                ));
+            }
+        }
         lines.push(
             "This is a test, not a proof: only what the recorded cases write was tried, each read once after one write."
                 .to_string(),
         );
         lines
+    }
+}
+
+impl Outcome {
+    fn add(&mut self, compared: Compared, (build_twice, original_twice): (bool, bool)) {
+        let Compared {
+            writer,
+            reader,
+            stable,
+            build_wrote,
+            build_reads,
+            original_reads,
+        } = compared;
+        let build_settled = stable && (build_reads.is_empty() || build_twice);
+        let original_settled = stable
+            && original_reads
+                .as_ref()
+                .is_some_and(|problems| problems.is_empty() || original_twice);
+        if !build_settled && !original_settled {
+            self.unstable += 1;
+            return;
+        }
+        self.pairs += 1;
+        self.build_pairs += usize::from(build_settled);
+        self.rollback_pairs += usize::from(original_settled);
+        self.rollback_not_written += usize::from(!build_wrote);
+        for (problems, twice, list) in [
+            (build_reads, build_twice, &mut self.build_reads_original),
+            (
+                original_reads.unwrap_or_default(),
+                original_twice,
+                &mut self.original_reads_build,
+            ),
+        ] {
+            if !problems.is_empty() && twice {
+                list.push(Difference {
+                    writer: writer.clone(),
+                    reader: reader.clone(),
+                    problems,
+                });
+            }
+        }
     }
 }
 
@@ -193,10 +256,75 @@ struct Programs<'a> {
     effects: Option<EffectsConfig>,
     fresh: Option<PathBuf>,
     norm: Normalizers,
-    meta: Option<CaseMeta>,
 }
 
-type Answers = Vec<Result<(Kept, Run)>>;
+type Written = Vec<Result<(Kept, Status)>>;
+
+struct Answer {
+    one: Run,
+    settled: Recorded,
+    stable: bool,
+}
+
+impl Answer {
+    fn of(norm: &Normalizers, reader: &Spec, one: Run, two: &Run) -> Self {
+        let settled = settle(norm, &reader.case, &one, two);
+        let loose = settled.noise.iter().any(|(field, kind)| {
+            matches!(field.as_str(), "stdout" | "stderr" | crate::effects::EXT)
+                && (settled.binary || matches!(kind, NoiseKind::Lines))
+        });
+        Self {
+            stable: one.status == two.status && one.status != Status::Timeout && !loose,
+            one,
+            settled,
+        }
+    }
+
+    fn problems(&self, norm: &Normalizers, run: &Run) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        if run.status != self.one.status {
+            problems.push(Problem::new(
+                "status",
+                format!("expected {}, got {}\n", self.one.status, run.status),
+            ));
+        }
+        let none = Vec::new();
+        for (field, expected, actual) in [
+            ("stdout", &self.settled.stdout, &run.stdout),
+            ("stderr", &self.settled.stderr, &run.stderr),
+            (
+                crate::effects::EXT,
+                self.settled.effects.as_ref().unwrap_or(&none),
+                run.effects.as_ref().unwrap_or(&none),
+            ),
+        ] {
+            if field == "stderr"
+                && run.status == self.one.status
+                && self.one.status != Status::Code(0)
+                && norm.stderr.passes(expected, actual)
+            {
+                continue;
+            }
+            let kind = self
+                .settled
+                .noise
+                .iter()
+                .find(|(f, _)| f == field)
+                .map(|(_, kind)| *kind);
+            if let Some(detail) = compare_with(
+                norm,
+                expected,
+                actual,
+                self.settled.binary,
+                kind == Some(NoiseKind::Order),
+                matches!(kind, Some(NoiseKind::Values | NoiseKind::Lines)),
+            ) {
+                problems.push(Problem::new(field, detail));
+            }
+        }
+        problems
+    }
+}
 
 struct Pair<'s, 'a> {
     state: &'s State<'a>,
@@ -207,6 +335,7 @@ struct Compared {
     writer: String,
     reader: String,
     stable: bool,
+    build_wrote: bool,
     build_reads: Vec<Problem>,
     original_reads: Option<Vec<Problem>>,
 }
@@ -231,10 +360,12 @@ impl Programs<'_> {
         self.run(command, reader, Some(&state.cwd()))
             .map(|(_, run)| run)
     }
+
     fn write<'a>(&self, writers: &[&'a Spec], failed: &mut Failed) -> Result<Vec<State<'a>>> {
-        let pass = |command: &[String]| -> Answers {
+        let pass = |command: &[String]| -> Written {
             par_map(writers, stack_for(0), |spec| {
                 self.run(command, spec, self.fresh.as_deref())
+                    .map(|(kept, run)| (kept, run.status))
             })
         };
         let first = pass(self.original);
@@ -244,11 +375,11 @@ impl Programs<'_> {
         let mut states = Vec::new();
         for (((spec, one), port), two) in writers.iter().zip(first).zip(build).zip(second) {
             let ((one, first), (port, ported), (two, again)) = (one?, port?, two?);
-            if first.status != Status::Code(0) || again.status != Status::Code(0) {
+            if first != Status::Code(0) || again != Status::Code(0) {
                 failed.original.push(spec.name.clone());
                 continue;
             }
-            let wrote = ported.status == first.status;
+            let wrote = ported == first;
             if !wrote {
                 failed.build.push(spec.name.clone());
             }
@@ -260,110 +391,67 @@ impl Programs<'_> {
         }
         Ok(states)
     }
-    fn shows_the_write(&self, reader: &Spec, run: &Run) -> bool {
-        let status = match (&reader.status, &run.status) {
-            (Expect::Code(e), Status::Code(a)) => e == a,
-            (Expect::Failed, Status::Code(a)) => *a != 0,
-            _ => false,
-        };
-        let entry = self.meta.as_ref().and_then(|m| m.cases.get(&reader.name));
-        let forms = repo_forms(&self.repo);
-        !status
-            || [("stdout", &run.stdout), ("stderr", &run.stderr)]
-                .iter()
-                .any(|(field, actual)| {
-                    reader.texts.get(field).is_none_or(|expected| {
-                        compare_with(
-                            &self.norm,
-                            &redact_repo_bytes(expected, &forms),
-                            actual,
-                            reader.binary,
-                            self.norm.unordered(&reader.name, field),
-                            wild_in(entry, field),
-                        )
-                        .is_some()
-                    })
-                })
+
+    fn answers<'r, T: Sync>(
+        &self,
+        reads: &[T],
+        of: impl Fn(&T, usize) -> Result<(&'r Spec, Run)> + Sync,
+    ) -> Result<Vec<Answer>> {
+        let pass = |which| par_map(reads, stack_for(0), |read| of(read, which));
+        let first = pass(0);
+        wait_between_passes()?;
+        first
+            .into_iter()
+            .zip(pass(1))
+            .map(|(one, two)| {
+                let ((reader, one), (_, two)) = (one?, two?);
+                Ok(Answer::of(&self.norm, reader, one, &two))
+            })
+            .collect()
     }
 
-    fn compare(&self, pair: &Pair) -> Result<Compared> {
-        let Pair { state, reader } = pair;
-        let one = self.read(self.original, reader, &state.original[0])?;
-        let two = self.read(self.original, reader, &state.original[1])?;
-        let settled = settle(&self.norm, &reader.case, &one, &two);
-        let noise = |field: &str| {
-            settled
-                .noise
-                .iter()
-                .find(|(f, _)| f == field)
-                .map(|(_, kind)| *kind)
-        };
-        let stable = one.status == two.status
-            && one.status != Status::Timeout
-            && !["stdout", "stderr"].iter().any(|field| {
-                noise(field).is_some_and(|kind| settled.binary || matches!(kind, NoiseKind::Lines))
-            });
-        let problems = |run: &Run| -> Vec<Problem> {
-            let mut problems = Vec::new();
-            if run.status != one.status {
-                problems.push(Problem::new(
-                    "status",
-                    format!("expected {}, got {}\n", one.status, run.status),
-                ));
-            }
-            for (field, expected, actual) in [
-                ("stdout", &settled.stdout, &run.stdout),
-                ("stderr", &settled.stderr, &run.stderr),
-            ] {
-                if field == "stderr"
-                    && run.status == one.status
-                    && one.status != Status::Code(0)
-                    && self.norm.stderr.passes(expected, actual)
-                {
-                    continue;
-                }
-                let kind = noise(field);
-                if let Some(detail) = compare_with(
-                    &self.norm,
-                    expected,
-                    actual,
-                    settled.binary,
-                    kind == Some(NoiseKind::Order),
-                    kind == Some(NoiseKind::Values),
-                ) {
-                    problems.push(Problem::new(field, detail));
-                }
-            }
-            problems
-        };
-        let (build_reads, original_reads) = if stable {
-            (
-                problems(&self.read(self.build, reader, &state.original[0])?),
-                state
-                    .build
-                    .as_ref()
-                    .map(|build| {
-                        self.read(self.original, reader, build)
-                            .map(|r| problems(&r))
-                    })
-                    .transpose()?,
-            )
-        } else {
-            (Vec::new(), None)
-        };
-        Ok(Compared {
-            writer: state.writer.name.clone(),
-            reader: reader.name.clone(),
-            stable,
-            build_reads,
-            original_reads,
+    fn on_the_starting_files(&self, readers: &[&Spec]) -> Result<Vec<Answer>> {
+        self.answers(readers, |reader, _| {
+            let (_, run) = self.run(self.original, reader, self.fresh.as_deref())?;
+            Ok((*reader, run))
         })
     }
 
     fn compare_all(&self, pairs: &[Pair]) -> Result<Vec<Compared>> {
-        par_map(pairs, stack_for(0), |pair| self.compare(pair))
-            .into_iter()
-            .collect()
+        let answers = self.answers(pairs, |pair, which| {
+            let run = self.read(self.original, pair.reader, &pair.state.original[which])?;
+            Ok((pair.reader, run))
+        })?;
+        let asked: Vec<(&Pair, Answer)> = pairs.iter().zip(answers).collect();
+        par_map(&asked, stack_for(0), |(pair, answer)| {
+            let Pair { state, reader } = pair;
+            let (build_reads, original_reads) = if answer.stable {
+                let read = |command: &[String], state: &Kept| {
+                    self.read(command, reader, state)
+                        .map(|run| answer.problems(&self.norm, &run))
+                };
+                (
+                    read(self.build, &state.original[0])?,
+                    state
+                        .build
+                        .as_ref()
+                        .map(|build| read(self.original, build))
+                        .transpose()?,
+                )
+            } else {
+                (Vec::new(), None)
+            };
+            Ok(Compared {
+                writer: state.writer.name.clone(),
+                reader: reader.name.clone(),
+                stable: answer.stable,
+                build_wrote: state.build.is_some(),
+                build_reads,
+                original_reads,
+            })
+        })
+        .into_iter()
+        .collect()
     }
 }
 
@@ -397,6 +485,7 @@ fn distinct(states: Vec<State<'_>>) -> Vec<State<'_>> {
         .filter(|s| {
             seen.insert((
                 digest(&s.original[0].cwd()),
+                digest(&s.original[1].cwd()),
                 s.build.as_ref().map(|b| digest(&b.cwd())),
             ))
         })
@@ -466,7 +555,6 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
             (!effects.is_empty()).then_some(effects)
         }),
         norm: Normalizers::new(&config)?,
-        meta: CaseMeta::load(&dir)?,
         repo,
         fresh,
     };
@@ -502,9 +590,21 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
         .flat_map(|reader| (0..states.len()).map(move |state| (state, *reader)))
         .take(MAX_LOOKS)
         .collect();
+    let tried = if states.is_empty() {
+        &cases[..0]
+    } else {
+        &cases[..looks.len().div_ceil(states.len())]
+    };
+    let before: BTreeMap<&str, Answer> = tried
+        .iter()
+        .map(|reader| reader.name.as_str())
+        .zip(programs.on_the_starting_files(tried)?)
+        .collect();
     let shown: Vec<Result<bool>> = par_map(&looks, stack_for(0), |(state, reader)| {
         let run = programs.read(&config.run, reader, &states[*state].original[0])?;
-        Ok(programs.shows_the_write(reader, &run))
+        Ok(!before[reader.name.as_str()]
+            .problems(&programs.norm, &run)
+            .is_empty())
     });
     let mut by_state: Vec<Vec<&Spec>> = vec![Vec::new(); states.len()];
     for ((state, reader), shown) in looks.iter().zip(shown) {
@@ -513,6 +613,12 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
         }
     }
     let pairs_found: usize = by_state.iter().map(Vec::len).sum();
+    let reads_possible = cases.len() * states.len();
+    ensure!(
+        pairs_found > 0 || looks.len() == reads_possible,
+        "none of the {} of {reads_possible} reads tried shows what another case wrote, and the rest were not tried (the limit), so nothing was handed over. Record fewer cases that write, or put the cases that read first",
+        looks.len()
+    );
     ensure!(
         pairs_found > 0,
         "no recorded case's answer depends on what another case wrote, so nothing was handed over ({}). Record a command that reads the written files back with --inputs{}",
@@ -543,7 +649,13 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
         .filter(|(_, c)| differs(c))
         .map(|(pair, _)| pair)
         .collect();
-    let confirmed = programs.confirm(&suspects)?;
+    let mut failed_again = Failed::default();
+    let confirmed = programs.confirm(&suspects, &mut failed_again)?;
+    for name in failed_again.build {
+        if !failed.build.contains(&name) {
+            failed.build.push(name);
+        }
+    }
 
     let mut outcome = Outcome {
         build: build.clone(),
@@ -565,41 +677,21 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
             .len(),
         pairs_found,
         pairs: 0,
+        build_pairs: 0,
         reads_tried: looks.len(),
-        reads_possible: cases.len() * states.len(),
+        reads_possible,
         unstable: 0,
         rollback_pairs: 0,
+        rollback_not_written: 0,
         build_reads_original: Vec::new(),
         original_reads_build: Vec::new(),
     };
     for c in compared {
-        let again = confirmed.get(&(c.writer.clone(), c.reader.clone()));
-        if !c.stable || (differs(&c) && !again.is_some_and(|a| a.0 || a.1)) {
-            outcome.unstable += 1;
-            continue;
-        }
-        outcome.pairs += 1;
-        outcome.rollback_pairs += usize::from(c.original_reads.is_some());
-        for (problems, twice, list) in [
-            (
-                c.build_reads,
-                again.is_some_and(|a| a.0),
-                &mut outcome.build_reads_original,
-            ),
-            (
-                c.original_reads.unwrap_or_default(),
-                again.is_some_and(|a| a.1),
-                &mut outcome.original_reads_build,
-            ),
-        ] {
-            if !problems.is_empty() && twice {
-                list.push(Difference {
-                    writer: c.writer.clone(),
-                    reader: c.reader.clone(),
-                    problems,
-                });
-            }
-        }
+        let twice = confirmed
+            .get(&(c.writer.clone(), c.reader.clone()))
+            .copied()
+            .unwrap_or_default();
+        outcome.add(c, twice);
     }
     ensure!(
         outcome.pairs > 0,
@@ -610,7 +702,11 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
 }
 
 impl Programs<'_> {
-    fn confirm(&self, suspects: &[&Pair]) -> Result<BTreeMap<(String, String), (bool, bool)>> {
+    fn confirm(
+        &self,
+        suspects: &[&Pair],
+        failed: &mut Failed,
+    ) -> Result<BTreeMap<(String, String), (bool, bool)>> {
         let mut writers: Vec<&Spec> = Vec::new();
         for pair in suspects {
             if !writers.iter().any(|w| w.name == pair.state.writer.name) {
@@ -620,7 +716,7 @@ impl Programs<'_> {
         if writers.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let states = self.write(&writers, &mut Failed::default())?;
+        let states = self.write(&writers, failed)?;
         let pairs: Vec<Pair> = suspects
             .iter()
             .filter_map(|pair| {
@@ -649,7 +745,45 @@ impl Programs<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::spread;
+    use super::{Compared, Outcome, Problem, spread};
+
+    fn compared(reader: &str, build: bool, original: bool) -> Compared {
+        let problems = |differs: bool| {
+            differs
+                .then(|| Problem::new("stdout", "differs\n"))
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        Compared {
+            writer: "sell".into(),
+            reader: reader.into(),
+            stable: true,
+            build_wrote: true,
+            build_reads: problems(build),
+            original_reads: Some(problems(original)),
+        }
+    }
+
+    #[test]
+    fn a_direction_that_differed_only_once_is_not_counted_as_a_match() {
+        let mut outcome = Outcome::default();
+        outcome.add(compared("list", true, false), (false, true));
+        assert_eq!((outcome.build_pairs, outcome.rollback_pairs), (0, 1));
+        assert!(
+            outcome
+                .lines()
+                .iter()
+                .any(|l| l.contains("the build's answer changed from one run to the next: 1 pair")),
+            "{:?}",
+            outcome.lines()
+        );
+        outcome.add(compared("last", true, true), (false, false));
+        assert_eq!((outcome.pairs, outcome.unstable), (1, 1));
+        outcome.add(compared("names", true, false), (true, false));
+        assert_eq!((outcome.build_pairs, outcome.rollback_pairs), (1, 2));
+        assert_eq!(outcome.build_reads_original.len(), 1);
+        assert!(!outcome.passed());
+    }
 
     #[test]
     fn every_state_is_read_before_one_is_read_twice() {

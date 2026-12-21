@@ -147,8 +147,9 @@ Use `--sandbox` to isolate the original. On Linux, `--sandbox` cannot run with `
   for connection settings and `--effect-response` for canned HTTP replies. Use `--db-reset`
   and `--db-dump` for a database. Ask the user for the commands when it is not a local file.
 - If replay fails only on a SQLite file the CLI writes (`file data/app.db (binary)`) and the dump
-  matches, the two sides use different SQLite versions. `--dumped data/app.db` compares the file by
-  the dump instead. It drops a comparison, so ask the user first; over MCP only they can set it.
+  matches, the data is the same and only the file's bytes differ (another SQLite version or page
+  size can do that). `--dumped data/app.db` compares the file by the dump instead. It drops a
+  comparison, so ask the user first; over MCP only they can set it.
 
 Run `rust-anything app replay <repo>` and confirm the original passes 100% of cases.
 <!-- skillunit:end cli-app-record -->
@@ -172,7 +173,11 @@ the original is out of sight (an ignored `reference/` folder, an executable with
 its language is detected wrong, write `rust/obligations-source.toml` with `lang = "python"` and
 `entry = ["reference/tool"]`: `obligations`, `--check` and `app lift` all read it. Commands and
 flags behind a dispatch the detectors cannot follow (a table of handlers, `getattr`) go under
-`commands` and `flags` in the same file, read from the original's source.
+`commands` and `flags` in the same file, read from the original's source. The obligations cover
+the code `analyze` plans: the published code by default, so a private package of scripts is not
+listed. For a port of part of the repository, put the `analyze` options in the same file
+(`package = ["tool"]`, `include = ["src/**"]`, `exclude = ["scripts/"]`) so `obligations`,
+`--check`, `waive`, `attest`, `app record` and `app lift` all read the same scope.
 
 ## 4. Build the front door
 

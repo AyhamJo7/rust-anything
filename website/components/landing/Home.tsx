@@ -288,6 +288,16 @@ export default function Home({ hero, install, locale = 'en' }: { hero: React.Rea
           <p className="vs-more">
             <a href={L('/verify')}>{m.vsLink}</a>
           </p>
+          {locale === 'en' && (
+            <p className="vs-more">
+              Coming from <a href="/docs/compare/pyo3">PyO3</a>, <a href="/docs/compare/napi-rs">napi-rs</a>,{' '}
+              <a href="/docs/compare/trycmd-snapbox">trycmd</a>, <a href="/docs/compare/hurl">Hurl</a> or{' '}
+              <a href="/docs/compare/goreplay">GoReplay</a>? See <a href="/docs/compare/overview">how they compare</a>, or
+              start a migration from <a href="/docs/migrate/python-to-rust">Python</a>,{' '}
+              <a href="/docs/migrate/typescript-to-rust">TypeScript</a> or <a href="/docs/migrate/go-to-rust">Go</a>,{' '}
+              <a href="/docs/migrate/incremental-rewrite">one piece at a time</a>.
+            </p>
+          )}
         </div>
       </section>
 
@@ -359,6 +369,12 @@ export default function Home({ hero, install, locale = 'en' }: { hero: React.Rea
           <p className="ports-legend">
             <span className="slow-dot" aria-hidden /> {m.slowLegend}
           </p>
+          {locale === 'en' && (
+            <p className="ports-next">
+              Could one function double your app’s speed? <a href="/pro#speed-budget">Check your target for free</a> or{' '}
+              <a href="/docs/concepts/worth-it">profile your project locally</a>.
+            </p>
+          )}
 
           <details className="panel bench-panel">
             <summary className="titlebar">
@@ -512,7 +528,10 @@ export default function Home({ hero, install, locale = 'en' }: { hero: React.Rea
             <a className="btn btn-light" href={L('/docs/introduction/quick-start')}>
               {messages(locale).hero.cta}
             </a>
-            <a className="btn btn-ghost" href={L('/docs/introduction/what-is-rust-anything')}>
+            <a className="btn btn-ghost pro-plans" href="/pro#pricing">
+              {locale === 'en' ? 'Compare Pro plans' : 'Pro'}
+            </a>
+            <a className="cta-docs" href={L('/docs/introduction/what-is-rust-anything')}>
               {m.ctaDocs}
             </a>
           </div>

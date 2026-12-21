@@ -125,7 +125,20 @@ fn in_repository(root: &Path) -> Result<Option<Next>> {
             )
         }));
     };
-    let mut next = inspect(dir, &[])?.next;
+    let mut next = if port.lifted {
+        action(
+            dir,
+            "fix_gate",
+            format!(
+                "The app holds this unit now, so its gate runs static checks only: {}.",
+                crate::port_map::next_step(port).unwrap_or_default()
+            ),
+            &["gate", "--json"],
+            true,
+        )
+    } else {
+        inspect(dir, &[])?.next
+    };
     next.reason = format!(
         "`{}` in {} ({}): {}{}{broken}",
         port.unit,
@@ -202,6 +215,8 @@ pub struct Gate {
     #[serde(skip_deserializing)]
     pub known_failing: usize,
     pub held_out: Option<gate::HeldOutCounts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<crate::fuzz::OriginalNow>,
 }
 
 #[derive(Debug, Serialize)]
@@ -748,8 +763,8 @@ fn diagnose(
             ));
         } else {
             format!(
-                "{WHY} Inspect the original, then run `record` with the inputs it was made from: \
-                 they were not saved, and recording without them loses the cases a person gave."
+                "{WHY} Inspect the original, then run `record` with every input a person or `fuzz` \
+                 added: recording without them loses those cases."
             )
         };
         return Ok(suggest("blocked", "verify_recording", &why, &[], true));
@@ -818,11 +833,10 @@ fn diagnose(
     {
         let held_out = g.held_out.as_ref();
         if g.failed.iter().all(|s| s == "held-out")
-            && let Some(h) = held_out
-            && h.failed == 0
-            && h.nondeterministic + h.changed > 0
+            && held_out.is_some_and(|h| h.failed == 0)
+            && let Some(next) = original_varies(dir, m, g)
         {
-            return Ok(("blocked", original_varies(dir, m, h)));
+            return Ok(("blocked", next));
         }
         if g.failed.iter().any(|s| s == "held-out")
             && let Some(h) = held_out
@@ -1032,18 +1046,35 @@ fn diagnose(
     ))
 }
 
-fn original_varies(dir: &Path, m: &bridge::Manifest, h: &gate::HeldOutCounts) -> Next {
+fn original_varies(dir: &Path, m: &bridge::Manifest, g: &Gate) -> Option<Next> {
     const CODE: &str = "original_varies";
-    if h.nondeterministic > 0 {
+    let new = g.held_out.as_ref().map_or(0, |h| h.nondeterministic);
+    let (changed, unstable) = match &g.original {
+        Some(now) => (now.changed, now.unstable),
+        None => (g.held_out.as_ref().map_or(0, |h| h.changed), 0),
+    };
+    if new + unstable + changed == 0 {
+        return None;
+    }
+    if new + unstable > 0 {
+        let varied: Vec<String> = [(new, "new input"), (unstable, "recorded input")]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| crate::report::count(n, what))
+            .collect();
         let what = format!(
-            "The port failed nothing, but the original answered {} differently when asked twice, \
-             so nothing was compared there.",
-            crate::report::count(h.nondeterministic, "new input")
+            "The port failed nothing, but the original answered {} differently when asked twice{}.",
+            varied.join(" and "),
+            if unstable == 0 {
+                ", so nothing was compared there"
+            } else {
+                ""
+            }
         );
         let argv = crate::pin::would_settle(dir, m)
             .then(|| recording::record_again(dir, Some("--pin-clock")))
             .flatten();
-        return if argv.is_some() {
+        return Some(if argv.is_some() {
             with_argv(
                 CODE,
                 format!(
@@ -1064,18 +1095,18 @@ fn original_varies(dir: &Path, m: &bridge::Manifest, h: &gate::HeldOutCounts) ->
                 None,
                 true,
             )
-        };
+        });
     }
-    with_argv(
+    Some(with_argv(
         CODE,
         format!(
             "The port failed nothing, but the original no longer gives {}. Record it again: the \
              command replaces the recorded answers.",
-            crate::report::count(h.changed, "recorded answer")
+            crate::report::count(changed, "recorded answer")
         ),
         recording::record_again(dir, None),
         true,
-    )
+    ))
 }
 
 fn left_out(r: &Report, d: &Replay) -> Vec<String> {
@@ -1301,6 +1332,43 @@ mod tests {
         fs::write(&extra, "export const value = 1").unwrap();
         fs::write(dir.join("unit.ts"), "export const result = 43").unwrap();
         assert!(check_original(dir, &manifest, &verified).is_err());
+    }
+
+    #[test]
+    fn a_recorded_answer_that_varies_is_not_called_a_new_answer() {
+        let scratch = bridge_dir();
+        let m = bridge::Manifest::load(scratch.path()).unwrap();
+        let next = |changed: usize, unstable: usize| {
+            let gate = Gate {
+                at: String::new(),
+                passed: false,
+                failed: vec!["held-out".into()],
+                known_failing: 0,
+                held_out: Some(gate::HeldOutCounts {
+                    changed: changed + unstable,
+                    ..Default::default()
+                }),
+                original: Some(crate::fuzz::OriginalNow {
+                    recorded: 5,
+                    asked: 5,
+                    changed,
+                    unstable,
+                }),
+            };
+            original_varies(scratch.path(), &m, &gate)
+        };
+        assert!(next(0, 0).is_none());
+        let unstable = next(0, 1).unwrap();
+        assert!(
+            unstable
+                .reason
+                .contains("1 recorded input differently when asked twice"),
+            "{}",
+            unstable.reason
+        );
+        assert!(!unstable.reason.contains("Record it again"));
+        let changed = next(1, 0).unwrap();
+        assert!(changed.reason.contains("no longer gives 1 recorded answer"));
     }
 
     #[test]

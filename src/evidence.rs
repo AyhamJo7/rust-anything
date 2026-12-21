@@ -123,7 +123,14 @@ impl Next {
                 let path = std::path::Path::new(arg);
                 let shown = match path.strip_prefix(from) {
                     Ok(rest) if rest.as_os_str().is_empty() => ".".into(),
-                    Ok(rest) if path.is_absolute() => rest.to_string_lossy().replace('\\', "/"),
+                    Ok(rest) if path.is_absolute() => {
+                        let rest = rest.to_string_lossy();
+                        if cfg!(windows) {
+                            rest.replace('\\', "/")
+                        } else {
+                            rest.into_owned()
+                        }
+                    }
                     _ => arg.clone(),
                 };
                 crate::app::cli_arg(&shown)
@@ -391,6 +398,16 @@ mod tests {
                 "bound": null, "tool": null, "reason": null,
                 "rests_on": ["float-tolerance:1e-9", "domain:format.pattern"]
             })
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_in_a_unix_path_stays_in_the_command() {
+        let next = Next::run(vec!["rust-anything".into(), "/repo/rust/a\\b".into()], "x");
+        assert_eq!(
+            next.command(std::path::Path::new("/repo")).unwrap(),
+            "rust-anything 'rust/a\\b'"
         );
     }
 

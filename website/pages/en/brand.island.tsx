@@ -11,8 +11,8 @@ const FILES = [
   ['crab-1024.png', 'The crab, transparent, 1024 by 1024'],
   ['crab-on-dark-1024.png', 'The crab on black, for avatars'],
   ['crab-on-orange-1024.png', 'The crab on orange, for avatars'],
-  ['wordmark-on-light@2x.png', 'Crab and wordmark for light backgrounds, transparent'],
-  ['wordmark-on-dark@2x.png', 'Crab and wordmark for dark backgrounds, transparent'],
+  ['wordmark-on-light%402x.png', 'Crab and wordmark for light backgrounds, transparent'],
+  ['wordmark-on-dark%402x.png', 'Crab and wordmark for dark backgrounds, transparent'],
   ['card-dark-1280x640.png', 'Share card on dark, GitHub social preview size'],
   ['card-orange-1200x630.png', 'Share card on orange'],
   ['tokens.json', 'Every color, font and size on this page'],
@@ -82,10 +82,10 @@ export default function Brand() {
           <h2 id="logo">Logo</h2>
           <div className="not-prose my-6 grid gap-3 sm:grid-cols-2">
             <div className="flex h-36 items-center justify-center rounded-[14px] border border-line bg-white p-6">
-              <img src={`${F}/wordmark-on-light@2x.png`} width={300} height={62} alt="Rust Anything wordmark for light backgrounds" />
+              <img src={`${F}/wordmark-on-light%402x.png`} width={300} height={62} alt="Rust Anything wordmark for light backgrounds" />
             </div>
             <div className="flex h-36 items-center justify-center rounded-[14px] border border-line p-6" style={{ background: '#0d0d0d' }}>
-              <img src={`${F}/wordmark-on-dark@2x.png`} width={300} height={62} alt="Rust Anything wordmark for dark backgrounds" />
+              <img src={`${F}/wordmark-on-dark%402x.png`} width={300} height={62} alt="Rust Anything wordmark for dark backgrounds" />
             </div>
           </div>
           <p>The logo is the crab and the words Rust Anything. The crab carries <code>&lt;/&gt;</code> on its shell.</p>

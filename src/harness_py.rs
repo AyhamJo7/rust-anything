@@ -532,8 +532,8 @@ def enc(v, stack=(), qualify=False, values=False):
         return v
     # A member of an IntEnum, IntFlag or StrEnum equals its value but is not it: a caller reads its
     # name and repr, so it is kept as an object, as a member of a plain Enum is, past every shortcut
-    # for a value type (str, int, float, path). `values` is for arguments that go back to the
-    # original, which takes the value.
+    # for a value or container type (str, int, float, path, list, tuple, set, bytes, dict). `values`
+    # is for arguments that go back to the original, which takes the value.
     member = not values and isinstance(v, enum.Enum)
     if isinstance(v, str) and not member:
         return enc_str(v)
@@ -563,15 +563,15 @@ def enc(v, stack=(), qualify=False, values=False):
     if any(v is s for s in stack):
         return {"$cycle": True}
     stack = stack + (v,)
-    if isinstance(v, list):
+    if isinstance(v, list) and not member:
         return [enc(x, stack, qualify, values) for x in v]
-    if isinstance(v, tuple):
+    if isinstance(v, tuple) and not member:
         return {"$tuple": [enc(x, stack, qualify, values) for x in v]}
-    if isinstance(v, (set, frozenset)):
+    if isinstance(v, (set, frozenset)) and not member:
         return {"$set": sorted((enc(x, stack, qualify, values) for x in v), key=json.dumps)}
-    if isinstance(v, (bytes, bytearray, memoryview)):
+    if isinstance(v, (bytes, bytearray, memoryview)) and not member:
         return {"$bytes": list(bytes(v))}
-    if isinstance(v, dict):
+    if isinstance(v, dict) and not member:
         keys = [enc(k, stack, qualify, values) for k in v]
         if all(isinstance(k, str) for k in keys):
             plain = {k: enc(x, stack, qualify, values) for k, x in zip(keys, v.values())}
@@ -2142,6 +2142,29 @@ for label, member, value in [("int_enum", Level.HIGH, 2), ("str_enum", Color.RED
         and m.enc([member], values=True) == m.enc([value])
     )
 out["int_enum_members_differ"] = m.enc(Level.LOW) != m.enc(Level.HIGH)
+class Pair(tuple, enum.Enum):
+    LOW = (0, 1)
+    HIGH = (1, 2)
+class Items(list, enum.Enum):
+    HIGH = [1, 2]
+class Unordered(frozenset, enum.Enum):
+    HIGH = frozenset({1, 2})
+class Raw(bytes, enum.Enum):
+    HIGH = b"\x01\x02"
+class Mapping(dict, enum.Enum):
+    HIGH = {"a": 1}
+# A container mix-in is no different: the caller reads the member, not its container value.
+for label, member, value in [("tuple_enum", Pair.HIGH, (1, 2)), ("list_enum", Items.HIGH, [1, 2]),
+                             ("frozenset_enum", Unordered.HIGH, frozenset({1, 2})),
+                             ("bytes_enum", Raw.HIGH, b"\x01\x02"), ("dict_enum", Mapping.HIGH, {"a": 1})]:
+    out[f"{label}_member_is_not_its_value"] = (
+        member == value
+        and m.enc(member) != m.enc(value)
+        and m.enc(member).get("$object") == type(member).__name__
+        and m.enc((member, 1)) != m.enc((value, 1))
+        and m.enc(member) == m.enc(member)
+        and m.enc([member], values=True) == m.enc([value])
+    )
 import pathlib
 class Where(str, enum.Enum):
     TMP = "/tmp"

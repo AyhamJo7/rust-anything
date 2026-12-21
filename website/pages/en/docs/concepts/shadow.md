@@ -1,6 +1,6 @@
 ---
 title: Shadow
-description: shadow generates a drop-in module that runs the original and the Rust side by side and reports mismatches.
+description: Shadow testing for one module. A drop-in runs the original and the Rust side by side, returns the original's answer and reports mismatches.
 ---
 
 # Shadow

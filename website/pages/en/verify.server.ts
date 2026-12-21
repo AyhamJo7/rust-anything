@@ -6,7 +6,7 @@ export const head = defineHead(() => ({
     {
       name: 'description',
       content:
-        'For every Rust Anything port: what was recorded from the original, the result of replaying it against the Rust, what the recording caught, what gate refuses, and the commands to run it again.',
+        'For every Rust Anything port: what was recorded, how the Rust version did on replay, what the checks caught and the commands to run it again.',
     },
   ],
 }))

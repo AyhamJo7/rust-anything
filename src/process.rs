@@ -73,6 +73,16 @@ pub fn output(cmd: &mut Command, default: Duration) -> Result<Output> {
     capture(cmd, None, default, Retention::Tail(KEEP))
 }
 
+pub(crate) fn whole_output(cmd: &mut Command, default: Duration, most: usize) -> Result<Output> {
+    let out = capture_within(cmd, None, default, most + 1, Retention::Tail(KEEP))?;
+    anyhow::ensure!(
+        out.stdout.len() <= most,
+        "it printed more than {} MiB, so part of it would not be compared",
+        most >> 20
+    );
+    Ok(out)
+}
+
 pub(crate) fn output_with_input(
     cmd: &mut Command,
     input: Vec<u8>,
@@ -92,10 +102,20 @@ fn capture(
     default: Duration,
     stderr: Retention,
 ) -> Result<Output> {
+    capture_within(cmd, input, default, KEEP, stderr)
+}
+
+fn capture_within(
+    cmd: &mut Command,
+    input: Option<Vec<u8>>,
+    default: Duration,
+    keep: usize,
+    stderr: Retention,
+) -> Result<Output> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let limit = limit(default);
     let (mut child, _tracked) = spawn_fed(cmd, input)?;
-    let out = Drain::start(child.stdout.take(), KEEP);
+    let out = Drain::start(child.stdout.take(), keep);
     let err = Drain::with_retention(child.stderr.take(), stderr);
     let status = wait(&mut child, cmd, limit)?;
     let grace = Instant::now() + Duration::from_millis(500);

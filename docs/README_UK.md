@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#активність-проєкту"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#ліцензія"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Коли навіть портування всього власного коду проєкту не дозволяє досягти цілі, він каже **залишити оригінал**. Вартість у токенах зведено з 32 записаних нами портів, зроблених агентами. [Як обчислюється відповідь](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) перетворює те саме вимірювання на реалістичний діапазон прискорення, а також вартість у токенах і частку успішних спроб для кожного плану, на основі записаних портів. Надсилаються лише ref-и, числа й публічні назви пакетів; назви функцій і файлів залишаються на вашому комп'ютері. [Rustify](https://github.com/erkamyaman/rustify) робить і те, і інше на сторінці Assess.
+
+Посібники (англійською): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Переписування крок за кроком](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Вартість і прискорення](https://rustanything.ai/docs/migrate/cost-and-speedup) · [Порівняння з PyO3, napi-rs, Hurl та іншими](https://rustanything.ai/docs/compare/overview)
 
 ## Спробуйте
 
@@ -360,12 +362,6 @@ rust-anything працює на вашій машині. CLI, його лока�
 Якщо ви явно не вкажете інше, будь-який внесок, який ви свідомо надсилаєте для включення в rust-anything, ліцензується за MIT без жодних додаткових умов.
 
 ## Спільнота
-
-### Активність проєкту
-
-![Вибіркові зірки GitHub і щоденні завантаження пакета npm](assets/activity.svg)
-
-Кожна точка позначає дату кожної тисячної зірки GitHub, яка ще була на місці на момент вибірки. Підписи на графіку показують найвищі нанесені значення. Стовпці рахують щоденні завантаження основного пакета npm. CI і повторні встановлення також враховуються. [Дані з датами](assets/activity.csv) · [Оновіть за допомогою Python і GitHub CLI](../scripts/readme-activity.py) командою `python3 scripts/readme-activity.py --refresh`.
 
 ### Долучайтеся
 

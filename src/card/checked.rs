@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::bridge::Manifest;
 use crate::evidence::{Level, Next, SavedClaim};
+use crate::fuzz::OriginalNow;
 use crate::gate_answer::{self, Answer};
 use crate::harness::DiffOutcome;
 use crate::recording::{self, Loosening};
@@ -55,6 +56,7 @@ struct Receipt {
     claims: Vec<SavedClaim>,
     progress: Option<Progress>,
     held_out: Option<crate::gate::HeldOutCounts>,
+    original: Option<OriginalNow>,
 }
 
 #[derive(Deserialize)]
@@ -78,6 +80,7 @@ pub(super) fn checked(
     port: &str,
     cases: usize,
     diff: &DiffOutcome,
+    node_args: &[String],
 ) -> Checked {
     let root = m.root.canonical().unwrap_or_else(|_| m.root.clone());
     let shown = |step: &Next| {
@@ -94,8 +97,12 @@ pub(super) fn checked(
         command: Some(gate.clone()),
         then: Some("make this report again".into()),
     };
+    let rerun = crate::app::code_span(&gate);
     let mut out = Checked::default();
-    let saved = crate::confidence::gate_receipt(dir, m, cases);
+    let saved = node_args
+        .is_empty()
+        .then(|| crate::confidence::gate_receipt(dir, m, cases))
+        .flatten();
     match saved.map(Receipt::deserialize) {
         Some(Ok(r)) if r.holds_together() => {
             let known = r.progress.as_ref().map_or(0, |p| p.known_failing);
@@ -104,7 +111,7 @@ pub(super) fn checked(
             if r.passed && diff.failed > known {
                 out.verdict = format!(
                     "The gate passed on {}, but this report's own replay found {} that {}: the \
-                     two do not agree, so run `{gate}` again.",
+                     two do not agree, so run {rerun} again.",
                     day(&r.at),
                     crate::report::count(diff.failed, "case"),
                     if diff.failed == 1 {
@@ -116,7 +123,13 @@ pub(super) fn checked(
             } else {
                 out.verdict = format!(
                     "{} Gate of {}.",
-                    gate_answer::saved_verdict(r.answer, accepted, known, &r.failed),
+                    gate_answer::saved_verdict(
+                        r.answer,
+                        accepted,
+                        known,
+                        &r.failed,
+                        r.original.as_ref()
+                    ),
                     day(&r.at)
                 );
             }
@@ -147,10 +160,25 @@ pub(super) fn checked(
             out.gate = "unreadable";
             out.verdict = format!(
                 "The saved gate result does not hold together, so nothing is taken from it. Run \
-                 `{gate}` again."
+                 {rerun} again."
             );
             out.not_known
                 .push(run_gate("everything the gate checks", "no result to read"));
+        }
+        None if !node_args.is_empty() => {
+            out.gate = "other_arguments";
+            out.verdict = format!(
+                "This report ran with Node arguments of its own. A gate result is kept only for a \
+                 run without them, so none is used here. Run {rerun}, then make the report \
+                 without them."
+            );
+            out.not_known.push(NotKnown {
+                then: Some("make this report again without the Node arguments".into()),
+                ..run_gate(
+                    "new inputs, the static rules and everything else the gate checks",
+                    "no gate result for these Node arguments",
+                )
+            });
         }
         None => {
             let of_this_port = crate::state::load::<Value>(dir, crate::state::LAST_GATE)
@@ -159,15 +187,13 @@ pub(super) fn checked(
             out.verdict = if of_this_port {
                 format!(
                     "The gate ran for this version of the port, but with another build, \
-                     toolchain or rust-anything, so its result is not used here. Run `{gate}` \
+                     toolchain or rust-anything, so its result is not used here. Run {rerun} \
                      again."
                 )
             } else {
-                format!("The gate has not run for this version of the port. Run `{gate}`.")
+                format!("The gate has not run for this version of the port. Run {rerun}.")
             };
-            if let Some(logged) = crate::audit::last_gate_elsewhere(dir, &root, port)
-                .filter(|logged| logged.port == port)
-            {
+            if let Some(logged) = crate::audit::last_gate_elsewhere(dir, &root, port) {
                 let _ = write!(out.verdict, " {}", logged.sentence(port));
             }
             out.not_known.push(run_gate(
@@ -273,7 +299,7 @@ pub(super) fn markdown(out: &mut String, checked: &Checked, data: &Data, shows_e
         }
         out.push('.');
         if let Some(command) = &n.command {
-            let _ = write!(out, " Run `{}`", command.replace('`', "'"));
+            let _ = write!(out, " Run {}", crate::app::code_span(command));
             if let Some(then) = &n.then {
                 let _ = write!(out, ": {}", plain(then));
             }
@@ -338,6 +364,28 @@ pub(super) fn markdown(out: &mut String, checked: &Checked, data: &Data, shows_e
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backtick_in_the_crate_folder_stays_in_the_commands() {
+        let root = crate::app::temp_dir("card-backtick")
+            .unwrap()
+            .canonicalize()
+            .unwrap();
+        let dir = root.join("rust/a`b");
+        std::fs::create_dir_all(&dir).unwrap();
+        let m: Manifest = serde_json::from_value(serde_json::json!({
+            "schema": crate::bridge::SCHEMA, "root": root, "unit": "a.ts", "kind": "napi",
+            "crate_name": "a", "exports": [],
+        }))
+        .unwrap();
+        let found = checked(&dir, &m, "p", 0, &DiffOutcome::default(), &[]);
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut page = String::new();
+        markdown(&mut page, &found, &Data::default(), false);
+        let command = "`` rust-anything gate 'rust/a`b' ``";
+        assert_eq!(page.matches(command).count(), 2, "{page}");
+    }
 
     #[test]
     fn a_command_with_a_path_outside_the_repository_is_not_put_on_the_page() {

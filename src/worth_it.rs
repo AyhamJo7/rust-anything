@@ -146,7 +146,7 @@ pub struct WorthIt {
 
 const PRO: &str = "Rust Anything Pro turns this measurement into a realistic speedup range, the \
                    token cost and pass rate of each plan, and which unit to port first, from \
-                   recorded ports: https://rustanything.ai/pro";
+                   recorded ports: https://rustanything.ai/pro#worth-it";
 
 pub(crate) fn source_of(root: &Path, workspace: &Workspace) -> Option<String> {
     let mut files: Vec<&str> = workspace.files.iter().map(|f| f.path.as_str()).collect();
@@ -627,7 +627,7 @@ mod tests {
         assert_eq!(w.verdict, Verdict::WorthACloserLook);
         let best = w.best.as_ref().unwrap();
         assert_eq!((best.name.as_str(), best.ceiling), ("parse", 1.79));
-        assert!(w.next.contains("rustanything.ai/pro"));
+        assert!(w.next.contains("rustanything.ai/pro#worth-it"));
         assert!(markdown(&w).contains("0.3M to 3.9M tokens (middle 1.1M)"));
     }
 

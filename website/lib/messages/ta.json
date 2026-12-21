@@ -171,7 +171,7 @@
       },
       {
         "title": "Verify",
-        "text": "`diff` record ஆன ஒவ்வொரு case-ஐயும் Rust-ல replay பண்ணி, எங்க வித்தியாசம்னு காட்டும். `gate` புது inputs-ஐயும் code checks-ஐயும் சேர்க்கும்."
+        "text": "`diff` record ஆன ஒவ்வொரு case-ஐயும் Rust-ல replay பண்ணி, எங்க வித்தியாசம்னு காட்டும். `gate` code checks-ஐயும், support ஆகுற ports-க்கு புது inputs-ஐயும் சேர்க்கும்."
       },
       {
         "title": "Lift",

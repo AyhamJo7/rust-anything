@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#proje-etkinliği"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#lisans"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Projenin kendi kodunun tamamını port etmek bile hedefe ulaşamıyorsa, bunun yerine **orijinali koruyun** der. Token maliyeti, kaydettiğimiz 32 ajan port'undan derlenir. [Cevabın nasıl hesaplandığı](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) aynı ölçümü, kaydedilmiş port'lardan yola çıkarak gerçekçi bir hızlanma aralığına ve her planın token maliyetine ve geçme oranına dönüştürür. Yalnızca ref'ler, sayılar ve herkese açık paket adları gönderilir; fonksiyon ve dosya adları bilgisayarınızda kalır. [Rustify](https://github.com/erkamyaman/rustify) ikisini de Assess sayfasından yapar.
+
+Rehberler (İngilizce): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Adım adım yeniden yazma](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Maliyet ve hızlanma](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl ve diğerleriyle karşılaştırma](https://rustanything.ai/docs/compare/overview)
 
 ## Deneyin
 
@@ -360,12 +362,6 @@ Bir kod tabanını Rust'a mı taşıyorsunuz? Rust geçişleri için danışmanl
 Aksini açıkça belirtmediğiniz sürece, rust-anything'e dahil edilmek üzere bilerek gönderdiğiniz her katkı, ek hüküm ya da koşul olmaksızın MIT ile lisanslanır.
 
 ## Topluluk
-
-### Proje etkinliği
-
-![Örneklenmiş GitHub star'ları ve günlük npm paket indirmeleri](assets/activity.svg)
-
-Her nokta, örnekleme anında hâlâ duran her bininci GitHub star'ının tarihini gösterir. Grafik etiketleri çizilen en yüksek değerleri gösterir. Çubuklar ana npm paketinin günlük indirmelerini sayar. CI ve tekrarlanan kurulumlar da sayılır. [Tarihli veri](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` ile [Python ve GitHub CLI kullanarak yenileyin](../scripts/readme-activity.py).
 
 ### Katılın
 

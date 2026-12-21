@@ -6,7 +6,7 @@ export const head = defineHead(() => ({
     {
       name: 'description',
       content:
-        'The terms for rustanything.ai and Rust Anything Pro: licenses, renewal, cancellation, refunds and liability.',
+        'The terms for rustanything.ai and Rust Anything Pro: what a license covers, renewal, cancellation, refunds and liability.',
     },
   ],
 }))

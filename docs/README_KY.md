@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io версиясы"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm версиясы"></a>
-<a href="#долбоордун-активдүүлүгү"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub жылдыздары"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub жылдыздары"></a>
 <a href="#лицензия"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT лицензиясы"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Долбоордун өз кодун толугу менен порттоо да максатка жеткире албаса, ал **түп нусканы калтырыңыз** дейт. Token баасы биз жазып алган 32 агент портунан чогултулган. [Жооп кантип чыгарылат](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) ошол эле өлчөөнү жазылган порттордун негизинде чыныгы ылдамдоо диапазонуна, ар бир пландын token баасына жана өтүү үлүшүнө айландырат. Шилтемелер, сандар жана ачык пакет аттары гана жөнөтүлөт; функция жана файл аттары компьютериңизде калат. [Rustify](https://github.com/erkamyaman/rustify) экөөн тең өзүнүн Assess барагында жасайт.
+
+Колдонмолор (англисче): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Кадам-кадам кайра жазуу](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Баасы жана ылдамдашы](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl жана башкалар менен салыштыруу](https://rustanything.ai/docs/compare/overview)
 
 ## Сынап көрүңүз
 
@@ -363,12 +365,6 @@ rust-anything сиздин компьютериңизде иштейт. CLI, а�
 Өзүңүз башкача ачык көрсөтпөсөңүз, rust-anything ичине кошуу үчүн атайын жөнөткөн ар кандай салымыңыз эч кандай кошумча шарттарсыз MIT боюнча лицензияланат.
 
 ## Коомчулук
-
-### Долбоордун активдүүлүгү
-
-![Тандалган GitHub жылдыздары жана npm пакетинин күнүмдүк жүктөп алуулары](assets/activity.svg)
-
-Ар бир чекит тандоо учурунда дагы эле ордунда турган ар бир миңинчи GitHub жылдызынын датасын белгилейт. Диаграмманын белгилери тартылган эң жогорку маанилерди көрсөтөт. Мамычалар негизги npm пакетинин күнүмдүк жүктөп алууларын санайт. CI жана кайталанган орнотуулар да эсепке кирет. [Даталары бар маалыматтар](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` аркылуу [Python жана GitHub CLI менен жаңыртыңыз](../scripts/readme-activity.py).
 
 ### Катышыңыз
 

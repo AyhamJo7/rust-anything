@@ -262,3 +262,4 @@
 {"fn":"ignores","args":[["*.log\r"],"x.log"],"ok":true,"post":true,"from":{"source":"inputs","line":43,"file":"inputs.jsonl"}}
 {"fn":"ignores","args":[["﻿a"],"a"],"ok":true,"post":true,"from":{"source":"inputs","line":44,"file":"inputs.jsonl"}}
 {"fn":"ignores","args":[["[/"],"a"],"error":"Invalid regular expression: /(?:^|\\/)[\\/$/i: Unterminated character class","error_type":"SyntaxError","post":true,"from":{"source":"inputs","line":45,"file":"inputs.jsonl"}}
+{"fn":"ignores","args":[["# [/"],"a"],"ok":false,"post":true,"from":{"source":"inputs","line":46,"file":"inputs.jsonl"}}

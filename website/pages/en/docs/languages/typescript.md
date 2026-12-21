@@ -46,3 +46,5 @@ Per call, a port pays the bridge every time, and V8 runs small functions in nano
 | vercel/ms `format` x100,000 | 2.1 ms | 2.5 ms with the handover: 1.2x slower |
 
 Case studies: [json-server](/docs/real-world/json-server), [Fuse.js](/docs/real-world/fuse-js), [vercel/ms](/docs/real-world/vercel-ms), [x18n](/docs/real-world/x18n).
+
+Step by step: [TypeScript to Rust migration](/docs/migrate/typescript-to-rust). How it relates to [napi-rs](/docs/compare/napi-rs).

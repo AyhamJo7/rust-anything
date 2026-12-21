@@ -65,3 +65,5 @@ A half-ported app then fails CI on any change in what passes, better or worse, u
 ## Numeric output
 
 `app record --float-tolerance 1e-9` lets numbers match within that share of the larger value. See [Float tolerance](/docs/concepts/float-tolerance).
+
+Checking a CLI? See [Check that a CLI rewrite behaves the same](/docs/migrate/cli-parity). Already use [trycmd or snapbox](/docs/compare/trycmd-snapbox)?

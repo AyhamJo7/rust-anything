@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#hoạt-động-của-dự-án"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#giấy-phép"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Khi ngay cả việc port toàn bộ code của chính dự án cũng không đạt được mục tiêu, nó sẽ nói **giữ bản gốc**. Chi phí token được tổng hợp từ 32 bản port do agent thực hiện mà chúng tôi đã ghi lại. [Cách tính câu trả lời](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) biến cùng phép đo đó thành một khoảng tăng tốc thực tế, cùng chi phí token và tỷ lệ đạt của từng kế hoạch, dựa trên các bản port đã ghi lại. Chỉ ref, con số và tên package công khai được gửi đi; tên hàm và tên file vẫn ở trên máy của bạn. [Rustify](https://github.com/erkamyaman/rustify) làm được cả hai từ trang Assess.
+
+Hướng dẫn (tiếng Anh): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Viết lại từng bước](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Chi phí và mức tăng tốc](https://rustanything.ai/docs/migrate/cost-and-speedup) · [So với PyO3, napi-rs, Hurl và công cụ khác](https://rustanything.ai/docs/compare/overview)
 
 ## Dùng thử
 
@@ -360,12 +362,6 @@ Cấp phép theo [MIT](../LICENSE-MIT). © [Erkam Yaman](https://github.com/erka
 Trừ khi bạn nêu rõ khác đi, mọi đóng góp bạn chủ động gửi để đưa vào rust-anything đều được cấp phép theo MIT, không kèm điều khoản hay điều kiện bổ sung nào.
 
 ## Cộng đồng
-
-### Hoạt động của dự án
-
-![Số star GitHub được lấy mẫu và lượt tải package npm mỗi ngày](assets/activity.svg)
-
-Mỗi chấm đánh dấu ngày của mỗi star GitHub thứ một nghìn vẫn còn tại thời điểm lấy mẫu. Nhãn trên biểu đồ cho thấy các giá trị cao nhất được vẽ. Các cột đếm lượt tải mỗi ngày của package npm chính. CI và các lần cài lặp lại cũng được tính. [Dữ liệu theo ngày](assets/activity.csv) · [Làm mới bằng Python và GitHub CLI](../scripts/readme-activity.py) với `python3 scripts/readme-activity.py --refresh`.
 
 ### Tham gia
 

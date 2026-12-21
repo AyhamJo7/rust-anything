@@ -347,8 +347,11 @@ whose original result is an int beyond `i64`, or whose int argument the port ref
 `OverflowError`, so `record`'s wide inputs and `gate`'s held-out draws do not keep failing on it.
 If `gate` says "the original changed since it was recorded", do not change the port to make it pass.
 Run `rust-anything drift <crate>`: it lists each input with its old and new answer and says which one
-the port gives. Show the user the list and ask whether the port should follow. If yes, `record`,
-`diff`, port the difference, `gate`. If not, the package, runtime or file that changed has to go back.
+the port gives. Show the user the list and ask whether the port should follow. If yes, record
+again with the same inputs (`record --again <crate>` repeats the saved flags and `--inputs` file; if
+`fuzz --keep` added cases, run `record` with those flags and a file that holds them too, or they are
+lost), `diff`, port the difference, `gate`. If not,
+the package, runtime or file that changed has to go back.
 `unstable` means the original varies by itself: record with `--pin-clock`, or find the cause.
 If `gate` says the recording is stale, the original's files changed: record again before porting further. After pulling upstream
 changes, run `rust-anything map` (the `map` tool): every port marked changed needs `record`, then
@@ -428,6 +431,11 @@ nothing to compare: `disable` first. Ask the user before enabling: it edits thei
 ```sh
 rust-anything gate <crate>
 ```
+
+A whole app ported by hand into a crate at `rust/` (no `rust-anything.json`, recorded cases in
+`rust/app-cases`) is gated with `rust-anything gate <repo> --build "<command>"`: the Rust checks,
+every recorded case replayed against that build, and `obligations --check` when the repository
+keeps obligations.
 
 After a pass, tell the user what the first line says was not shown. For an `error cases` warning,
 record an input that gets there; waiving it is the user's decision. For a `side effects` warning,

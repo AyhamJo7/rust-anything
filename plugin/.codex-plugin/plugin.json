@@ -7,7 +7,7 @@
     "email": "hello@rustanything.ai",
     "url": "https://github.com/erkamyaman"
   },
-  "homepage": "https://github.com/erkamyaman/rust-anything",
+  "homepage": "https://rustanything.ai",
   "repository": "https://github.com/erkamyaman/rust-anything",
   "license": "MIT",
   "keywords": [
@@ -24,7 +24,7 @@
     "shortDescription": "Migrate your app to Rust one piece at a time, checked against the original.",
     "category": "Coding",
     "developerName": "Erkam Yaman",
-    "websiteUrl": "https://github.com/erkamyaman/rust-anything",
+    "websiteUrl": "https://rustanything.ai",
     "privacyPolicyUrl": "https://github.com/erkamyaman/rust-anything/blob/main/docs/privacy.md",
     "termsOfServiceUrl": "https://github.com/erkamyaman/rust-anything/blob/main/README.md#license",
     "logo": "./.claude-plugin/icon.png"

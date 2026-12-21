@@ -193,3 +193,20 @@ if (!personal) {
   }
   console.log('Public plans, Polar links, MCP and UCP catalog agree');
 }
+
+if (!personal) {
+  const details = await call('get_pro_details');
+  assert.ok(details.when.length && details.whenNot.length && details.sample.rows.length);
+  assert.equal((await call('get_pro_details', { topic: 'skills' })).results.length, details.counts.skills);
+  assert.ok((await call('get_pro_details', { topic: 'questions', query: 'trial' })).results.length);
+  assert.ok((await call('search_docs', { query: 'Pro pricing' })).results.some((r) => r.url.endsWith('/pro')));
+  const proPage = await (await md('/pro')).text();
+  assert.match(proPage, /\| Pro monthly \|/);
+  assert.match(proPage, /When you do not need it/);
+  const { skills } = await fetchJson('/.well-known/agent-skills/index.json');
+  for (const s of skills) {
+    const text = await (await get(s.url)).text();
+    assert.equal(s.digest, 'sha256:' + createHash('sha256').update(text).digest('hex'), s.name);
+  }
+  console.log('Pro details, Pro Markdown and', skills.length, 'agent skills agree');
+}

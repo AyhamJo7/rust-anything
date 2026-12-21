@@ -7,7 +7,7 @@
     "email": "hello@rustanything.ai",
     "url": "https://github.com/erkamyaman"
   },
-  "homepage": "https://github.com/erkamyaman/rust-anything",
+  "homepage": "https://rustanything.ai",
   "repository": "https://github.com/erkamyaman/rust-anything",
   "license": "MIT",
   "keywords": [
@@ -16,7 +16,7 @@
     "migration",
     "ffi"
   ],
-  "documentationUrl": "https://github.com/erkamyaman/rust-anything#readme",
+  "documentationUrl": "https://rustanything.ai/docs/introduction/quick-start",
   "supportUrl": "https://github.com/erkamyaman/rust-anything/issues",
   "privacyPolicyUrl": "https://github.com/erkamyaman/rust-anything/blob/main/docs/privacy.md",
   "termsOfServiceUrl": "https://github.com/erkamyaman/rust-anything/blob/main/README.md#license"

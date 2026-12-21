@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="Bersyon sa crates.io"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="Bersyon sa npm"></a>
-<a href="#aktibidad-ng-proyekto"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="Mga GitHub star"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="Mga GitHub star"></a>
 <a href="#lisensya"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="Lisensyang MIT"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Kapag kahit ang pag-port ng lahat ng sariling code ng proyekto ay hindi aabot sa target, sinasabi nito ang **keep the original** (panatilihin ang original). Kinuha ang token cost mula sa 32 agent port na ni-record namin. [Paano kinukuwenta ang sagot](https://rustanything.ai/docs/concepts/worth-it)
 
 Ginagawa ng [Pro](https://rustanything.ai/pro#worth-it) ang parehong sukat na isang makatotohanang saklaw ng pagbilis, kasama ang token cost at pass rate ng bawat plano, mula sa mga na-record na port. Mga ref, numero at pangalan ng public package lang ang ipinapadala; nananatili sa computer mo ang mga pangalan ng function at file. Ginagawa ng [Rustify](https://github.com/erkamyaman/rustify) ang dalawa mula sa Assess page nito.
+
+Mga gabay (Ingles): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Muling pagsulat nang paunti-unti](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Gastos at bilis](https://rustanything.ai/docs/migrate/cost-and-speedup) · [Kumpara sa PyO3, napi-rs, Hurl at iba pa](https://rustanything.ai/docs/compare/overview)
 
 ## Subukan
 
@@ -363,12 +365,6 @@ Lisensyado sa ilalim ng [MIT](../LICENSE-MIT). © [Erkam Yaman](https://github.c
 Maliban kung tahasan mong sasabihin ang iba, ang anumang contribution na sinadya mong isumite para maisama sa rust-anything ay lisensyado sa ilalim ng MIT, nang walang karagdagang termino o kondisyon.
 
 ## Komunidad
-
-### Aktibidad ng proyekto
-
-![Mga na-sample na GitHub star at araw-araw na npm package downloads](assets/activity.svg)
-
-Minamarkahan ng bawat tuldok ang petsa ng bawat ika-isang-libong GitHub star na naroon pa nang kunin ang sample. Ipinapakita ng mga label ng chart ang pinakamataas na naka-plot na value. Binibilang ng mga bar ang araw-araw na downloads ng pangunahing npm package. Kasama rin sa bilang ang CI at paulit-ulit na install. [May petsang data](assets/activity.csv) · [I-refresh gamit ang Python at GitHub CLI](../scripts/readme-activity.py) gamit ang `python3 scripts/readme-activity.py --refresh`.
 
 ### Makilahok
 

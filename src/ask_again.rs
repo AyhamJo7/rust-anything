@@ -184,7 +184,9 @@ fn shown(answer: &Value, other: &Value) -> String {
     let mut said: Vec<String> = parts
         .iter()
         .filter(|(key, _)| differs(key))
-        .filter(|(key, _)| key.as_str() != "error_type" || !differs("error"))
+        .filter(|(key, _)| {
+            key.as_str() != "error_type" || !differs("error") || other.get("error_type").is_some()
+        })
         .map(|(key, value)| match key.as_str() {
             "ok" => value.to_string(),
             "error" => format!("throws {value}"),
@@ -310,14 +312,16 @@ pub fn text(outcome: &Outcome, crate_dir: &Path, all: bool) -> String {
     if o.changed > 0 {
         let _ = writeln!(
             out,
-            "To follow the original, run `rust-anything record {dir}` and then `rust-anything diff \
+            "To follow the original, {} and then `rust-anything diff \
              {dir}`. To keep the old answers, put back what changed (the source, a package, the \
-             runtime, a file it reads, the rust-anything version)."
+             runtime, a file it reads, the rust-anything version).",
+            crate::recording::record_again_advice(crate_dir, None)
         );
     } else if o.unstable > 0 {
         let _ = writeln!(
             out,
-            "If it reads the clock or random numbers, run `rust-anything record {dir} --pin-clock`."
+            "If it reads the clock or random numbers, {}.",
+            crate::recording::record_again_advice(crate_dir, Some("--pin-clock"))
         );
     }
     out
@@ -339,7 +343,19 @@ mod tests {
         let thrown = json!({ "error": "no", "error_type": "RangeError" });
         assert_eq!(show(thrown.clone(), ok), "throws \"no\"");
         let class = json!({ "error": "no", "error_type": "TypeError" });
-        assert_eq!(show(class, thrown), "throws a \"TypeError\"");
+        assert_eq!(show(class, thrown.clone()), "throws a \"TypeError\"");
+        let both = json!({ "error": "bad", "error_type": "TypeError" });
+        for (a, b, message, class) in [
+            (&both, &thrown, "bad", "TypeError"),
+            (&thrown, &both, "no", "RangeError"),
+        ] {
+            let said = show(a.clone(), b.clone());
+            assert!(
+                said.contains(&format!("throws \"{message}\""))
+                    && said.contains(&format!("throws a \"{class}\"")),
+                "{said}"
+            );
+        }
         assert!(shown(&answer(None), &json!({ "ok": 1 })).starts_with("no answer"));
     }
 }

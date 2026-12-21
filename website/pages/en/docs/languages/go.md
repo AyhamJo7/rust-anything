@@ -27,3 +27,5 @@ description: Port a Go package to Rust through typed cgo calls and a generated b
 Go runs leaf functions in a few nanoseconds, and one cgo call alone costs about 80 ns. On `path`, `bench` measured the port at about 25x slower per call: port bigger units. As a batch, the work moves to Rust on all cores: `Slugify` over 50,000 strings took 49 ms in Go, and the per-call port ran at 1.1x slower. An earlier 4x batch figure was withdrawn and has not been re-measured. Batch crates allocate with mimalloc: with the system allocator the Go batch was slower than one thread.
 
 Details: [Six languages](/docs/real-world/six-languages).
+
+Should you port Go at all? [Go to Rust migration](/docs/migrate/go-to-rust).

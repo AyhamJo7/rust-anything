@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#專案動態"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#授權條款"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 如果連把專案自己的程式碼全部移植都達不到目標，它會直接說 **保留原始程式**。token 成本來自我們錄下的 32 次代理移植。[答案是怎麼算出來的](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) 會根據錄下的移植，把同一份量測轉成實際的加速範圍，以及每個計畫的 token 成本與通過率。只會送出 ref、數字和公開的套件名稱；函式和檔案名稱留在你的電腦上。[Rustify](https://github.com/erkamyaman/rustify) 在 Assess 頁面就能做這兩件事。
+
+指南（英文）：[Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [逐步重寫](https://rustanything.ai/docs/migrate/incremental-rewrite) · [成本與加速](https://rustanything.ai/docs/migrate/cost-and-speedup) · [與 PyO3、napi-rs、Hurl 等工具比較](https://rustanything.ai/docs/compare/overview)
 
 ## 試試看
 
@@ -360,12 +362,6 @@ rust-anything 在你的電腦上執行。CLI、它的本機 MCP 伺服器和隨�
 除非你另有明確聲明，否則你有意提交並希望納入 rust-anything 的任何貢獻，均以 MIT 授權，不附加任何額外條款或條件。
 
 ## 社群
-
-### 專案動態
-
-![抽樣的 GitHub star 數與 npm 套件每日下載量](assets/activity.svg)
-
-每個點標示抽樣時仍然存在的每第一千個 GitHub star 的日期。圖上的標籤顯示繪出的最高值。長條代表主要 npm 套件的每日下載量。CI 和重複安裝也會計入。[附日期的資料](assets/activity.csv) · 用 `python3 scripts/readme-activity.py --refresh` [以 Python 和 GitHub CLI 更新](../scripts/readme-activity.py)。
 
 ### 參與其中
 

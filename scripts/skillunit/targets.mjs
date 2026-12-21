@@ -120,8 +120,9 @@ Use \`--sandbox\` to isolate the original. On Linux, \`--sandbox\` cannot run wi
   for connection settings and \`--effect-response\` for canned HTTP replies. Use \`--db-reset\`
   and \`--db-dump\` for a database. Ask the user for the commands when it is not a local file.
 - If replay fails only on a SQLite file the CLI writes (\`file data/app.db (binary)\`) and the dump
-  matches, the two sides use different SQLite versions. \`--dumped data/app.db\` compares the file by
-  the dump instead. It drops a comparison, so ask the user first; over MCP only they can set it.
+  matches, the data is the same and only the file's bytes differ (another SQLite version or page
+  size can do that). \`--dumped data/app.db\` compares the file by the dump instead. It drops a
+  comparison, so ask the user first; over MCP only they can set it.
 
 Run \`rust-anything app replay <repo>\` and confirm the original passes ${passRate}% of cases.`,
 

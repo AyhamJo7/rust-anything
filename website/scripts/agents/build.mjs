@@ -32,6 +32,8 @@ export function build({
   example,
   updated,
   a2a,
+  queries = [example],
+  skills = [],
 }) {
   const files = {};
   const put = (path, value, type = "application/json") => {
@@ -72,7 +74,20 @@ export function build({
   put(url, body, "text/markdown");
   put("/.well-known/agent-skills/index.json", {
     $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
-    skills: [{ name: skill, description, type: "skill-md", url, digest }],
+    skills: [
+      { name: skill, description, type: "skill-md", url, digest },
+      ...skills.map((s) => {
+        const url = "/.well-known/agent-skills/" + s.name + "/SKILL.md";
+        put(url, s.body, "text/markdown");
+        return {
+          name: s.name,
+          description: s.description,
+          type: "skill-md",
+          url,
+          digest: "sha256:" + createHash("sha256").update(s.body).digest("hex"),
+        };
+      }),
+    ],
   });
   put("/.well-known/mcp/server-card.json", {
     version: "1.0",
@@ -122,7 +137,7 @@ export function build({
         description,
         type: "application/mcp-server-card+json",
         url: card,
-        representativeQueries: [example],
+        representativeQueries: queries,
       },
       ...(a2a
         ? [

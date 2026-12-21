@@ -32,6 +32,14 @@ export default function Privacy() {
         ]}
       />
       <DataUse
+        title="You use a demo or follow a Pro, setup or checkout link"
+        rows={[
+          ['Data', "The page path and the action, such as opening the sample, changing the calculator or trying the demo fix. We exclude calculator values and URL parameters. No cookie, ID, IP address or browser details are saved with it, and nothing is sent if your browser asks sites not to track you"],
+          ['Why', "To count demo interactions and see which pages help people find Pro"],
+          ['How long', "Cloudflare deletes these logs within 7 days. We keep totals only"],
+        ]}
+      />
+      <DataUse
         title="You join the skill seller waitlist"
         rows={[
           ['Data', "Email address, optional note, signup time"],

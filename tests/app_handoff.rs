@@ -35,9 +35,25 @@ elif command == "names":
     print(" ".join(sorted(store["stock"])))
 elif command == "last":
     print(store["at"], day(store["at"]))
+elif command == "clock":
+    print(store["at"], int(time.time()))
+elif command == "version":
+    print("1.0")
+elif command == "send":
+    import urllib.request
+    body = str(quantity(store["stock"]["tea"])).encode()
+    urllib.request.urlopen(os.environ["RUST_ANYTHING_HTTP_SINK"] + "/stock", body).read()
+    print("sent" if store["at"] > "2026-12-01T08:00:00.000000" else "no change")
 elif command == "fail":
     save({})
     sys.exit(3)
+"#;
+
+const ONCE: &str = r#"    save(store)
+    seen = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seen-" + rest[1])
+    if rest[1] == "1" and os.path.exists(seen):
+        sys.exit(4)
+    open(seen, "w").close()
 "#;
 
 const INPUTS: &str = concat!(
@@ -67,6 +83,10 @@ fn said(out: &Output) -> String {
 }
 
 fn store(name: &str, inputs: &str) -> Option<PathBuf> {
+    store_with(name, inputs, &[])
+}
+
+fn store_with(name: &str, inputs: &str, options: &[&str]) -> Option<PathBuf> {
     if !common::have("python3") {
         return None;
     }
@@ -77,6 +97,20 @@ fn store(name: &str, inputs: &str) -> Option<PathBuf> {
     for (path, text) in [
         ("store.py", STORE.to_string()),
         ("unsigned.py", STORE.replace("return int(value)", unsigned)),
+        (
+            "doubles.py",
+            STORE.replace("return int(value)", "return int(value) * 2"),
+        ),
+        (
+            "slow.py",
+            STORE.replace("command, rest =", "time.sleep(1.1)\ncommand, rest ="),
+        ),
+        (
+            "once.py",
+            STORE
+                .replacen("%S.%f\")\n", "%SZ\")\n", 1)
+                .replace("    save(store)\n", ONCE),
+        ),
         ("format.py", STORE.replacen("%S.%f\")\n", "%SZ\")\n", 1)),
         (
             "refuses.py",
@@ -90,8 +124,7 @@ fn store(name: &str, inputs: &str) -> Option<PathBuf> {
     ] {
         std::fs::write(dir.join(path), text).unwrap();
     }
-    let out = cli(
-        &dir,
+    let args = [
         &[
             "app",
             "record",
@@ -103,11 +136,12 @@ fn store(name: &str, inputs: &str) -> Option<PathBuf> {
             "timestamps",
             "--fresh",
             "data",
-            "--",
-            "python3",
-            "store.py",
         ],
-    );
+        options,
+        &["--", "python3", "store.py"],
+    ]
+    .concat();
+    let out = cli(&dir, &args);
     assert!(out.status.success(), "{}", said(&out));
     Some(dir)
 }
@@ -237,4 +271,83 @@ fn a_build_that_does_not_write_and_a_recording_that_hands_nothing_over_do_not_pa
         assert!(!out.status.success() && text.contains(why), "{text}");
         std::fs::remove_dir_all(&repo).unwrap();
     }
+}
+
+#[test]
+fn a_command_that_only_prints_another_version_now_is_not_a_reader() {
+    let Some(repo) = store(
+        "version",
+        "{\"name\": \"version\", \"args\": [\"version\"]}\n{\"name\": \"sell\", \"args\": [\"sell\", \"tea\", \"1\"]}\n",
+    ) else {
+        return;
+    };
+    std::fs::write(
+        repo.join("store.py"),
+        STORE.replace("print(\"1.0\")", "print(\"1.1\")"),
+    )
+    .unwrap();
+    let out = cli(&repo, &["app", "handoff", "."]);
+    let text = said(&out);
+    assert!(
+        !out.status.success() && text.contains("nothing was handed over"),
+        "{text}"
+    );
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn a_reader_that_also_prints_the_clock_is_compared_without_it() {
+    let Some(repo) = store(
+        "clock",
+        &format!("{INPUTS}{{\"name\": \"clock\", \"args\": [\"clock\"]}}\n"),
+    ) else {
+        return;
+    };
+    let (passed, outcome) = handoff(&repo, Some("slow.py"));
+    assert!(passed, "{outcome}");
+    assert_eq!(outcome["unstable"], 0, "{outcome}");
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn a_value_the_reader_only_sends_is_compared() {
+    let Some(repo) = store_with(
+        "sends",
+        &format!("{INPUTS}{{\"name\": \"send\", \"args\": [\"send\"]}}\n"),
+        &["--effects", "http"],
+    ) else {
+        return;
+    };
+    let (passed, outcome) = handoff(&repo, Some("doubles.py"));
+    assert!(!passed, "{outcome}");
+    let sent: Vec<_> = outcome["build_reads_original"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["reader"] == "send")
+        .collect();
+    assert_eq!(sent.len(), 3, "{outcome}");
+    assert!(
+        sent.iter().all(|d| d["problems"][0]["field"] == "effects"),
+        "{outcome}"
+    );
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn a_build_that_cannot_write_a_second_time_does_not_pass() {
+    let Some(repo) = store(
+        "once",
+        "{\"name\": \"last\", \"args\": [\"last\"]}\n{\"name\": \"sell-one\", \"args\": [\"sell\", \"tea\", \"1\"]}\n",
+    ) else {
+        return;
+    };
+    let (passed, outcome) = handoff(&repo, Some("once.py"));
+    assert!(!passed, "{outcome}");
+    assert_eq!(
+        outcome["build_failed_to_write"],
+        json!(["sell-one"]),
+        "{outcome}"
+    );
+    std::fs::remove_dir_all(&repo).unwrap();
 }

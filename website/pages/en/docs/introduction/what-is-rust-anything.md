@@ -9,11 +9,15 @@ description: rust-anything records what your app does today and checks every pie
 
 It works on CLIs, HTTP servers and libraries. Your coding agent (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) or you write the Rust. How far each language has been checked is on the [languages overview](/docs/languages/overview).
 
+In testing terms this is differential testing against a golden master: the legacy program's recorded behavior is the expected output, and a behavior-preserving rewrite is one that matches it.
+
+[Try a failing checkout example](/docs/introduction/quick-start#reproduce-the-checkout-example) or inspect the [open-source replay script](https://github.com/erkamyaman/rust-anything/blob/main/scripts/replay-proof.py) for an HTTP service.
+
 ## Desktop app
 
 [![Rustify for Apple Silicon](/brand/rustify-mac.svg){width=197 height=28}](/docs/guides/rustify)
 
-[Open the Rustify guide](/docs/guides/rustify) to port a function, CLI or HTTP server, or check whether Rust is worth it, with Rustify 0.3.0. Rustify runs on Apple Silicon Macs today. Windows and Linux versions are planned.
+[Open the Rustify guide](/docs/guides/rustify) to port a function, CLI or HTTP server, or check whether Rust is worth it, with Rustify 0.4.0. Rustify runs on Apple Silicon Macs today. Windows and Linux versions are planned.
 
 ## What it does, and what it doesn't
 
@@ -26,7 +30,7 @@ rust-anything does not translate code. It supplies what an agent cannot guess re
 - **a safe way to ship it**: `shadow` runs both side by side;
 - **a gate that says when a port is done**: `gate`.
 
-The original stays the source of truth. `diff` replays every recorded case against the Rust and shows where they differ. `gate` adds new inputs and code checks. `enable` refuses a port that differs on a recorded case or failed its last gate on the answers, unless you force it.
+The original stays the source of truth. `diff` replays every recorded case against the Rust and shows where they differ. `gate` adds code checks and, for supported ports, new inputs. `enable` refuses a port that differs on a recorded case or failed its last gate on the answers, unless you force it. Differences you accepted do not count, and `--only` or `--partial` can still switch on the functions that match.
 
 ## Four steps
 
@@ -34,7 +38,7 @@ The original stays the source of truth. `diff` replays every recorded case again
 | --- | --- |
 | **Record** | `record` runs the original on generated edge cases, semantic traps and your own inputs, and saves what it returns or throws. |
 | **Port** | `bridge` generates the Rust crate and a wrapper, so callers keep the original API. You or your agent write the Rust. |
-| **Check** | `diff` replays every recorded case against the Rust and shows where they differ. `gate` adds new inputs and code checks. `enable` refuses a port that differs on a recorded case or failed its last gate on the answers, unless you force it. |
+| **Check** | `diff` replays every recorded case against the Rust and shows where they differ. `gate` adds code checks and, for supported ports, new inputs. `enable` refuses a port that differs on a recorded case or failed its last gate on the answers, unless you force it. Differences you accepted do not count, and `--only` or `--partial` can still switch on the functions that match. |
 | **Lift** | When replay passes with no fallback and every unit passes gate, `app lift` makes it a pure Rust app. The original is never touched. |
 
 ## Is Rust always faster?

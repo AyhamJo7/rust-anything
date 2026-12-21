@@ -260,6 +260,7 @@ export function createAgent(site) {
       console.log(
         JSON.stringify({
           event: "public_markdown",
+          path: canonical,
           format: path === alt ? "alternate" : "negotiated",
         }),
       );

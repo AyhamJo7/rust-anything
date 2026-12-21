@@ -154,7 +154,7 @@
       },
       {
         "title": "Yoxlama",
-        "text": "`diff` hər yazılmış halı Rust ilə yenidən işlədir və harada fərqləndiklərini göstərir. `gate` yeni girişlər və kod yoxlamaları əlavə edir."
+        "text": "`diff` hər yazılmış halı Rust ilə yenidən işlədir və harada fərqləndiklərini göstərir. `gate` kod yoxlamaları və dəstəklənən portlar üçün yeni girişlər əlavə edir."
       },
       {
         "title": "Lift",

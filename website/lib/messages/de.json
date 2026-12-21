@@ -154,7 +154,7 @@
       },
       {
         "title": "Prüfen",
-        "text": "`diff` spielt jeden aufgezeichneten Fall gegen das Rust ab und zeigt, wo sie sich unterscheiden. `gate` prüft zusätzlich neue Eingaben und den Code."
+        "text": "`diff` spielt jeden aufgezeichneten Fall gegen das Rust ab und zeigt, wo sie sich unterscheiden. `gate` prüft zusätzlich den Code und, bei unterstützten Portierungen, neue Eingaben."
       },
       {
         "title": "Lift",

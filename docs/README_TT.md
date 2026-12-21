@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#проект-активлыгы"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#лицензия"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Проектның үз кодын тулысынча портлау да максатка ирешә алмаса, ул моның урынына **оригиналны калдырыгыз** ди. Token бәясе без язган 32 агент портыннан җыела. [Җавап ничек исәпләнә](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) шул ук үлчәүне язылган портлар нигезендә чынбарлыкка якын тизләнү диапазонына, һәр планның token бәясенә һәм үтү өлешенә әйләндерә. Ref'лар, саннар һәм ачык пакет исемнәре генә җибәрелә; функция һәм файл исемнәре компьютерыгызда кала. [Rustify](https://github.com/erkamyaman/rustify) икесен дә Assess битеннән эшли.
+
+Кулланмалар (инглизчә): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Адымлап яңадан язу](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Бәясе һәм тизләнеше](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl һәм башкалар белән чагыштыру](https://rustanything.ai/docs/compare/overview)
 
 ## Сынап карагыз
 
@@ -360,12 +362,6 @@ rust-anything сезнең машинада эшли. CLI, аның җирле M
 Сез башкача ачык әйтмәсәгез, rust-anything'ка кертү өчен сез белә торып җибәргән һәр өлеш өстәмә шартларсыз MIT лицензиясе буенча бирелә.
 
 ## Җәмгыять
-
-### Проект активлыгы
-
-![Сайлап алынган GitHub йолдызлары һәм npm пакетының көндәлек йөкләүләре](assets/activity.svg)
-
-Һәр нокта сайлап алу вакытында әле булган һәр меңенче GitHub йолдызының датасын билгели. График язулары сызылган иң югары кыйммәтләрне күрсәтә. Баганалар төп npm пакетының көндәлек йөкләүләрен саный. CI һәм кабат урнаштырулар да санала. [Даталы мәгълүматлар](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` белән [Python һәм GitHub CLI ярдәмендә яңартыгыз](../scripts/readme-activity.py).
 
 ### Катнашыгыз
 

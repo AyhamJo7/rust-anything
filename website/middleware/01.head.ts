@@ -1,9 +1,13 @@
 import { softwareOffers, PLANS } from '../lib/pro.ts'
+import { PRO_FAQ } from '../lib/proFaq.ts'
+import { CLICK_COUNTER } from '../lib/events.ts'
 import { defineMiddleware } from 'void'
 import monaSans from '@fontsource-variable/mona-sans/files/mona-sans-latin-wdth-normal.woff2?url'
 import { DESCRIPTION, REPO_URL, SITE_ORIGIN } from '../lib/site.ts'
 import { publicPath } from '../lib/nav.ts'
 import { LOCALES, hasTranslation, localeInfo, localeOf, stripLocale, withLocale } from '../lib/locales.ts'
+
+declare const __LAST_MODIFIED__: Record<string, string>
 
 declare module 'void' {
   interface CloudContextVariables {
@@ -53,7 +57,41 @@ const ORGANIZATION = {
 const jsonLd = (data: unknown) =>
   `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
 
-function structuredData(path: string, title: string, description: string): string {
+const plain = (html: string) =>
+  decode(html.replace(/<a class="header-anchor"[\s\S]*?<\/a>/g, '').replace(/<[^>]+>/g, ''))
+    .replace(/\u200b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+type Question = { q: string; a: string }
+
+function questionsIn(html: string): Question[] {
+  const section = html.match(/<h2 id="questions"[^>]*>[\s\S]*?<\/h2>([\s\S]*?)(?=<h2[\s>]|<\/main>)/)?.[1]
+  if (!section) return []
+  return section
+    .split(/(?=<h3[\s>])/)
+    .map((part) => part.match(/^<h3[^>]*>([\s\S]*?)<\/h3>([\s\S]*)$/))
+    .flatMap((m) => (m ? [{ q: plain(m[1]), a: plain(m[2]) }] : []))
+}
+
+const faqPage = (url: string, questions: Question[]) =>
+  questions.length
+    ? [
+        {
+          '@type': 'FAQPage',
+          '@id': `${url}#faq`,
+          mainEntity: questions.map(({ q, a }) => ({
+            '@type': 'Question',
+            name: q,
+            acceptedAnswer: { '@type': 'Answer', text: a },
+          })),
+        },
+      ]
+    : []
+
+const modified = (path: string) => (__LAST_MODIFIED__[path] ? { dateModified: __LAST_MODIFIED__[path] } : {})
+
+function structuredData(path: string, title: string, description: string, html: string): string {
   const rest = stripLocale(path)
   const url = `${SITE_ORIGIN}${path}`
   if (rest === '/about') {
@@ -84,6 +122,19 @@ function structuredData(path: string, title: string, description: string): strin
     return jsonLd({
       '@context': 'https://schema.org',
       '@graph': [
+        ORGANIZATION,
+        {
+          '@type': 'WebPage',
+          '@id': `${url}#webpage`,
+          url,
+          name: 'Rust Anything Pro',
+          description,
+          ...modified(path),
+          author: AUTHOR,
+          publisher: { '@id': ORG_ID },
+          mainEntity: { '@id': `${PLANS.url}#plan-pro` },
+        },
+        ...faqPage(url, PRO_FAQ.map(({ q, a }) => ({ q, a: a.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/`/g, '') }))),
         { '@type': 'SoftwareApplication', name: PLANS.free.name, url: PLANS.free.url,
           license: 'https://opensource.org/licenses/MIT',
           offers: { '@type': 'Offer', price: PLANS.free.price, priceCurrency: PLANS.currency } },
@@ -135,6 +186,8 @@ function structuredData(path: string, title: string, description: string): strin
           headline: title,
           description,
           url,
+          mainEntityOfPage: url,
+          ...modified(path),
           author: AUTHOR,
           publisher: { '@type': 'Organization', '@id': ORG_ID, name: 'Rust Anything', url: `${SITE_ORIGIN}/` },
         },
@@ -146,6 +199,7 @@ function structuredData(path: string, title: string, description: string): strin
             { '@type': 'ListItem', position: 3, name: title, item: url },
           ],
         },
+        ...faqPage(url, questionsIn(html)),
       ],
     })
   }
@@ -184,7 +238,7 @@ export default defineMiddleware(async (c, next) => {
   }
   c.set('shared', { path })
   c.set('headDefaults', {
-    script: [{ innerHTML: THEME_BOOTSTRAP }, { innerHTML: EXTERNAL_LINKS }],
+    script: [{ innerHTML: THEME_BOOTSTRAP }, { innerHTML: EXTERNAL_LINKS }, { innerHTML: CLICK_COUNTER }],
     meta: [
       { property: 'og:image', content: `${SITE_ORIGIN}${ogImageFor(path)}` },
       { name: 'twitter:image', content: `${SITE_ORIGIN}${ogImageFor(path)}` },
@@ -229,7 +283,7 @@ export default defineMiddleware(async (c, next) => {
     found ? `<meta property="og:url" content="${SITE_ORIGIN}${path}">` : '',
     found ? `<link rel="canonical" href="${SITE_ORIGIN}${path}">` : '',
     `<link rel="alternate" type="text/plain" title="llms.txt" href="${SITE_ORIGIN}/llms.txt">`,
-    found ? structuredData(path, title, description) : '',
+    found ? structuredData(path, title, description, html) : '',
   ].join('')
   const info = localeInfo(localeOf(path))
   const htmlOpen = `<html lang="${info.lang}"${'rtl' in info && info.rtl ? ' dir="rtl"' : ''}`

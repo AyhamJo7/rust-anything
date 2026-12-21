@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io のバージョン"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm のバージョン"></a>
-<a href="#プロジェクトの動き"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub のスター"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub のスター"></a>
 <a href="#ライセンス"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT ライセンス"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 プロジェクト自身のコードをすべて移植しても目標に届かない場合は、**オリジナルを使い続ける**と答えます。トークンコストは、私たちが記録した 32 件のエージェントによる移植をまとめたものです。[答えの出し方](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) は同じ計測を、記録済みの移植をもとに、現実的な高速化の幅と、各プランのトークンコストおよび合格率に変えます。送信されるのは参照、数値、公開パッケージ名だけで、関数名やファイル名はあなたのコンピューターから出ません。[Rustify](https://github.com/erkamyaman/rustify) は Assess ページで両方を行います。
+
+ガイド（英語）：[Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [段階的な書き換え](https://rustanything.ai/docs/migrate/incremental-rewrite) · [コストと高速化](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3、napi-rs、Hurl などとの比較](https://rustanything.ai/docs/compare/overview)
 
 ## 試してみる
 
@@ -363,12 +365,6 @@ rust-anything はあなたのマシン上で動きます。CLI、そのローカ
 明示的に別段の定めをしない限り、rust-anything に含める目的であなたが意図的に提出したコントリビューションは、追加の条件なしに MIT のもとでライセンスされます。
 
 ## コミュニティ
-
-### プロジェクトの動き
-
-![サンプリングした GitHub のスターと npm パッケージの日次ダウンロード数](assets/activity.svg)
-
-各点は、サンプリング時点で残っている GitHub のスターが 1,000 個増えるごとの日付を示します。グラフのラベルは描画した中で最も高い値を示します。棒はメインの npm パッケージの日次ダウンロード数です。CI や繰り返しのインストールも含まれます。[日付付きデータ](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` を使い、[Python と GitHub CLI で更新](../scripts/readme-activity.py)できます。
 
 ### 参加する
 

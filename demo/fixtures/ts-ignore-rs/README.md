@@ -37,10 +37,10 @@ Generated inputs are ordinary strings and rarely look like ignore patterns. `inp
 
 Not covered: `createFilter`, `filter`, `test`, the options `ignorecase: false` and `allowRelativePaths`, patterns given as one string, and Windows paths.
 
-Known differences that this port keeps: the pattern `!` alone, the pattern `\*`, `//` and repeated `**/` in a pattern, a wildcard inside or after a `[`, and letters outside ASCII (`É` and `é` differ, and `?` does not match `é`).
+Known differences that this port keeps: the pattern `!` alone, the pattern `\*`, `//` and repeated `**/` in a pattern, a wildcard inside or after a `[`, a pattern other than an open `[` with a `/` that npm `ignore` throws on (such as `\[[`, where the port answers not ignored), and letters outside ASCII (`É` and `é` differ, and `?` does not match `é`).
 
 `record` and the new inputs of `gate` need the original library. Install it once:
 
 ```sh
-npm ci --ignore-scripts --prefix tests/fixtures/ts-ignore
+npm ci --ignore-scripts --prefix ../../../tests/fixtures/ts-ignore
 ```

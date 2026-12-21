@@ -154,7 +154,7 @@
       },
       {
         "title": "Vérifier",
-        "text": "`diff` rejoue chaque cas enregistré contre le Rust et montre où ils diffèrent. `gate` ajoute de nouvelles entrées et des contrôles du code."
+        "text": "`diff` rejoue chaque cas enregistré contre le Rust et montre où ils diffèrent. `gate` ajoute des contrôles du code et, pour les portages pris en charge, de nouvelles entrées."
       },
       {
         "title": "Lift",

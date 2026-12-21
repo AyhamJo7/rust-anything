@@ -154,7 +154,7 @@
       },
       {
         "title": "Periksa",
-        "text": "`diff` memutar ulang setiap kasus yang direkam terhadap Rust dan menunjukkan di mana keduanya berbeda. `gate` menambahkan input baru dan pemeriksaan kode."
+        "text": "`diff` memutar ulang setiap kasus yang direkam terhadap Rust dan menunjukkan di mana keduanya berbeda. `gate` menambahkan pemeriksaan kode dan, untuk port yang didukung, input baru."
       },
       {
         "title": "Lift",

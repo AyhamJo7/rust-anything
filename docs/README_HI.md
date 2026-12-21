@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io वर्ज़न"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm वर्ज़न"></a>
-<a href="#प्रोजेक्ट-गतिविधि"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub स्टार"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub स्टार"></a>
 <a href="#लाइसेंस"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT लाइसेंस"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 जब प्रोजेक्ट का अपना सारा कोड पोर्ट करके भी लक्ष्य तक नहीं पहुँचा जा सकता, तो यह **keep the original** (मूल को ही रखें) कहता है। token लागत हमारे रिकॉर्ड किए गए 32 एजेंट पोर्ट से निकाली गई है। [जवाब कैसे निकाला जाता है](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) इसी माप को रिकॉर्ड किए गए पोर्ट के आधार पर स्पीडअप की यथार्थवादी रेंज और हर योजना की token लागत व पास दर में बदलता है। सिर्फ़ ref, संख्याएँ और सार्वजनिक पैकेज नाम भेजे जाते हैं; फ़ंक्शन और फ़ाइलों के नाम आपके कंप्यूटर पर ही रहते हैं। [Rustify](https://github.com/erkamyaman/rustify) अपने Assess पेज से दोनों काम करता है।
+
+गाइड (अंग्रेज़ी में): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [चरण दर चरण फिर से लिखना](https://rustanything.ai/docs/migrate/incremental-rewrite) · [लागत और गति](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl और अन्य से तुलना](https://rustanything.ai/docs/compare/overview)
 
 ## आज़माएँ
 
@@ -363,12 +365,6 @@ rust-anything आपकी मशीन पर चलता है। CLI, उ�
 जब तक आप स्पष्ट रूप से कुछ और न कहें, rust-anything में शामिल करने के लिए आपके द्वारा जानबूझकर भेजा गया हर योगदान बिना किसी अतिरिक्त शर्त के MIT के तहत लाइसेंस होता है।
 
 ## समुदाय
-
-### प्रोजेक्ट गतिविधि
-
-![सैंपल किए गए GitHub स्टार और npm पैकेज के रोज़ के डाउनलोड](assets/activity.svg)
-
-हर बिंदु हर हज़ारवें GitHub स्टार की तारीख़ दिखाता है जो सैंपल लेते समय मौजूद था। चार्ट के लेबल सबसे ऊँचे दिखाए गए मान बताते हैं। बार मुख्य npm पैकेज के रोज़ के डाउनलोड गिनते हैं। CI और दोबारा किए गए इंस्टॉल भी गिने जाते हैं। [तारीख़ वाला डेटा](assets/activity.csv) · [Python और GitHub CLI से रिफ़्रेश करें](../scripts/readme-activity.py), `python3 scripts/readme-activity.py --refresh` से।
 
 ### जुड़ें
 

@@ -784,6 +784,7 @@ impl<'a> Sides<'a> {
             }
             first?
         };
+        let took = started.elapsed();
         let moved: Vec<usize> = (0..asked.len())
             .filter(|&i| {
                 first[i]
@@ -799,7 +800,16 @@ impl<'a> Sides<'a> {
             return Ok(Some(out));
         }
         crate::app::wait_between_passes()?;
-        let second = self.ask_in_order(asked)?;
+        let second = {
+            let _deadline =
+                limit.map(|limit| harness::Deadline::at(Instant::now() + limit.max(took * 2)));
+            let second = self.ask_in_order(asked);
+            if harness::Deadline::passed() && !crate::mcp::cancelled() {
+                vec![None; asked.len()]
+            } else {
+                second?
+            }
+        };
         for at in moved {
             let steady = match (&out.now[at], &second[at]) {
                 (Some(a), Some(b)) => self.answers.same(a, b),
@@ -1727,13 +1737,13 @@ pub fn changed_fix(crate_dir: &Path) -> String {
     format!(
         "run `rust-anything drift {dir}` to see each input with its old and new answer. Its own \
          source, a package, the runtime version, the time zone, a file it reads or the \
-         rust-anything version that recorded it can be the cause. To follow the original, run `rust-anything record {dir}` and then `rust-anything \
-         diff {dir}`; to keep the old answers, put back what changed"
+         rust-anything version that recorded it can be the cause. To follow the original, {} and then `rust-anything \
+         diff {dir}`; to keep the old answers, put back what changed",
+        crate::recording::record_again_advice(crate_dir, None)
     )
 }
 
 pub fn problem_fix(o: &HeldOutOutcome, crate_dir: &Path) -> String {
-    let dir = crate::app::quoted_cli_path(crate_dir);
     if o.changed > 0 {
         changed_fix(crate_dir)
     } else if crate::bridge::Manifest::load(crate_dir)
@@ -1741,7 +1751,8 @@ pub fn problem_fix(o: &HeldOutOutcome, crate_dir: &Path) -> String {
     {
         format!(
             "find what makes the original vary (the clock, random numbers, a file). \
-             `rust-anything record {dir} --pin-clock` fixes the clock and the random numbers"
+             To fix the clock and the random numbers, {}",
+            crate::recording::record_again_advice(crate_dir, Some("--pin-clock"))
         )
     } else {
         "find what makes the original vary and make it answer the same for the same input, or \
@@ -2434,6 +2445,11 @@ fn recorded_inputs(
     manifest: &Manifest,
     recorded: &[Value],
 ) -> Result<Vec<Asked>> {
+    let saved = crate::recording::recorded_module(opts.crate_dir);
+    let opts = &RecordOptions {
+        module: opts.module.or(saved.as_deref()),
+        ..*opts
+    };
     let mut files: HashMap<(&str, &str), String> = HashMap::new();
     for f in &manifest.exports {
         let module = harness::module_path(opts, manifest, &f.file)?;

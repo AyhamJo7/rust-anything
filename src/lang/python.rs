@@ -3699,8 +3699,6 @@ struct ModuleCalls<'t> {
     bindings: ImportedBindings,
     /// The definitions that read the machine, by index, with the reason.
     reads: HashMap<usize, String>,
-    /// Of those, the ones that read it through a call, with the chain as the reason.
-    inherited: HashMap<usize, String>,
     /// The definitions each name is bound to when the module has run.
     bound: HashMap<String, BTreeSet<usize>>,
 }
@@ -3750,19 +3748,17 @@ impl<'t> ModuleCalls<'t> {
             }
             calls.push(called);
         }
-        let mut inherited = HashMap::new();
+        let names = definitions
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>();
         loop {
             let mut changed = false;
             for (i, called) in calls.iter().enumerate() {
                 if reads.contains_key(&i) {
                     continue;
                 }
-                let names = definitions
-                    .iter()
-                    .map(|(name, _)| *name)
-                    .collect::<Vec<_>>();
                 if let Some(reason) = chain(&names, called, &reads) {
-                    inherited.insert(i, reason.clone());
                     reads.insert(i, reason);
                     changed = true;
                 }
@@ -3772,20 +3768,20 @@ impl<'t> ModuleCalls<'t> {
             }
         }
         Self {
-            names: definitions.iter().map(|(name, _)| *name).collect(),
+            names,
             bindings,
             reads,
-            inherited,
             bound,
         }
     }
 
-    /// Why a function the module binds to `name` reads the machine through a call, if it does.
+    /// Why a function the module binds to `name` reads the machine, if one does: through a call,
+    /// or itself when it replaces the definition the export was read from (a `def` under `if`).
     fn inherited(&self, name: &str) -> Option<String> {
         self.bound
             .get(name)?
             .iter()
-            .find_map(|i| self.inherited.get(i).cloned())
+            .find_map(|i| self.reads.get(i).cloned())
     }
 
     /// The first read that a call in `definition` (a method) reaches through the module's functions.
@@ -3865,22 +3861,84 @@ fn bind_module_names<'t>(
                     .into_iter()
                     .filter(|n| n.kind() == "assignment")
                 {
-                    let Some(left) = assignment
-                        .child_by_field_name("left")
-                        .filter(|l| l.kind() == "identifier")
-                    else {
-                        continue;
-                    };
-                    let to = assignment
-                        .child_by_field_name("right")
-                        .filter(|r| r.kind() == "identifier")
-                        .and_then(|r| bound.get(text(r, source)))
-                        .cloned()
-                        .unwrap_or_default();
-                    bind(bound, text(left, source), to, maybe);
+                    // `a = b = value` stores one value in each target; a bare annotation
+                    // (`_cwd: object`) stores nothing.
+                    let mut targets = Vec::new();
+                    let mut value = assignment;
+                    while value.kind() == "assignment" {
+                        let Some(right) = value.child_by_field_name("right") else {
+                            break;
+                        };
+                        targets.extend(value.child_by_field_name("left"));
+                        value = right;
+                    }
+                    // Every value is read before any target is stored (`_a, _b = _b, _a`).
+                    let mut stores = Vec::new();
+                    for target in targets {
+                        target_definitions(target, Some(value), source, bound, &mut stores);
+                    }
+                    for (name, to) in stores {
+                        bind(bound, &name, to, maybe);
+                    }
+                }
+            }
+            "import_statement" | "import_from_statement" => {
+                // An imported name is none of the module's functions from here on.
+                let mut names = Vec::new();
+                bindings(statement, source, &mut names);
+                for name in names {
+                    bind(bound, &name, BTreeSet::new(), maybe);
                 }
             }
             _ => bind_nested(statement, source, definitions, bound),
+        }
+    }
+}
+
+/// The definitions each name in `target` takes from `value`: a name given another name takes its
+/// definitions, one given anything else none, and a tuple target matched item by item when the
+/// value is a tuple of the same length.
+fn target_definitions<'t>(
+    target: Node<'t>,
+    value: Option<Node<'t>>,
+    source: &str,
+    bound: &HashMap<String, BTreeSet<usize>>,
+    out: &mut Vec<(String, BTreeSet<usize>)>,
+) {
+    let target = unwrap_grouped_target(target);
+    let value = value.map(unwrap_parens);
+    match target.kind() {
+        "identifier" => {
+            let to = value
+                .filter(|v| v.kind() == "identifier")
+                .and_then(|v| bound.get(text(v, source)))
+                .cloned()
+                .unwrap_or_default();
+            out.push((text(target, source).into(), to));
+        }
+        "attribute" | "subscript" => {}
+        _ => {
+            let elements = |n: Node<'t>| {
+                named_children(n)
+                    .into_iter()
+                    .filter(|n| !n.is_extra())
+                    .collect::<Vec<_>>()
+            };
+            let targets = elements(target);
+            let values = value
+                .filter(|n| matches!(n.kind(), "tuple" | "list" | "expression_list"))
+                .map(elements)
+                .filter(|items| {
+                    items.len() == targets.len()
+                        && !targets
+                            .iter()
+                            .chain(items)
+                            .any(|n| n.kind().contains("splat"))
+                });
+            for (index, child) in targets.into_iter().enumerate() {
+                let value = values.as_ref().map(|v| v[index]);
+                target_definitions(child, value, source, bound, out);
+            }
         }
     }
 }
@@ -4980,10 +5038,19 @@ fn default_literal_type(value: Option<Node>, source: &str) -> &'static str {
         }
         "integer" => "int",
         "float" => "number",
+        // `b"..."` is a `string` node too; only its prefix says it holds bytes.
+        "string" if is_bytes_literal(literal, source) => "pybytes",
         "string" => "string",
         "true" | "false" => "boolean",
         _ => "unknown",
     }
+}
+
+/// Whether a string literal has a `b` or `B` in its prefix (`b"x"`, `rb'x'`, `Br"x"`).
+fn is_bytes_literal(string: Node, source: &str) -> bool {
+    named_children(string)
+        .into_iter()
+        .any(|part| part.kind() == "string_start" && text(part, source).contains(['b', 'B']))
 }
 
 /// Parameters in the type dialect, and a reason when the signature cannot cross a bridge.
@@ -5691,6 +5758,32 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_bytes_default_types_the_parameter_as_bytes() {
+        let (fns, _) = exports(
+            "text.py",
+            "def a(data=b\"a,b\"): return len(data)\n\
+             def b(data=B'x'): return len(data)\n\
+             def c(data=rb'x\\d'): return len(data)\n\
+             def d(data: bytes = b\"a\"): return len(data)\n\
+             def e(data=\"text\"): return len(data)\n\
+             def f(data=r\"\\d\"): return len(data)\n",
+        );
+        let types: Vec<&str> = fns.iter().map(|f| f.params[0].ts_type.as_str()).collect();
+        assert_eq!(
+            types,
+            [
+                "pybytes", "pybytes", "pybytes", "pybytes", "string", "string"
+            ]
+        );
+        // An unannotated parameter with a default is optional, so the port takes an `Option` and
+        // an explicit `None` from Python is accepted, as it is for every other default.
+        assert_eq!(
+            crate::bridge::param_type(&fns[0].params[0]).rust(),
+            "Option<Vec<u8>>"
+        );
+    }
 
     #[test]
     fn dynamic_setuptools_files() {
@@ -10278,6 +10371,64 @@ def nested_shadow() -> str:
         };
         assert!(reads(method("where"), "_cwd"), "{:?}", method("where"));
         assert_eq!(method("size"), None);
+    }
+
+    #[test]
+    fn module_bindings_follow_every_assignment_form_and_imports() {
+        let source = "import os\n\n\
+            def _cwd():\n    return os.getcwd()\n\n\
+            def _kept():\n    return os.getcwd()\n\n\
+            _kept: object\n\n\
+            def via_annotated(name: str) -> str:\n    return _kept() + name\n\n\
+            _grouped = (_cwd)\n\n\
+            def via_grouped(name: str) -> str:\n    return _grouped() + name\n\n\
+            _chained = _other = _cwd\n\n\
+            def via_chained(name: str) -> str:\n    return _chained() + name\n\n\
+            def via_other(name: str) -> str:\n    return _other() + name\n\n\
+            _left, _right = _cwd, str\n\n\
+            def via_left(name: str) -> str:\n    return _left() + name\n\n\
+            def via_right(name: str) -> str:\n    return _right(name)\n\n\
+            def _swapped():\n    return os.getcwd()\n\n\
+            _swapped, _zero = str, 0\n\n\
+            def via_swapped(name: str) -> str:\n    return _swapped(name)\n\n\
+            def _imported(name):\n    return os.getcwd() + name\n\n\
+            from builtins import str as _imported\n\n\
+            def via_imported(name: str) -> str:\n    return _imported(name)\n\n\
+            def _maybe_imported(name):\n    return os.getcwd() + name\n\n\
+            try:\n    from builtins import str as _maybe_imported\nexcept ImportError:\n    pass\n\n\
+            def via_maybe_imported(name: str) -> str:\n    return _maybe_imported(name)\n\n\
+            def label(name: str) -> str:\n    return name\n\n\
+            if os.name:\n    def label(name: str) -> str:\n        return os.getcwd() + name\n";
+        let (fns, _) = exports("forms.py", source);
+        let get = |name: &str| fns.iter().find(|f| f.name == name).unwrap().blocker.clone();
+        let reads = |name: &str, callee: &str| {
+            let blocker = get(name);
+            assert!(
+                blocker.as_deref().is_some_and(
+                    |b| b.starts_with(&format!("calls `{callee}`, which {MACHINE_READ}"))
+                ),
+                "{name}: {blocker:?}"
+            );
+        };
+        // A bare annotation stores nothing; a grouped, chained or unpacked store passes the helper
+        // on; an import that may not run leaves the helper reachable.
+        reads("via_annotated", "_kept");
+        reads("via_grouped", "_cwd");
+        reads("via_chained", "_cwd");
+        reads("via_other", "_cwd");
+        reads("via_left", "_cwd");
+        reads("via_maybe_imported", "_maybe_imported");
+        // A tuple item that is no helper, a helper an unpacking replaced and one an import
+        // replaced pass nothing on.
+        assert_eq!(get("via_right"), None);
+        assert_eq!(get("via_swapped"), None);
+        assert_eq!(get("via_imported"), None);
+        // An export redefined under `if` with a read of its own keeps that read.
+        let label = get("label").unwrap_or_default();
+        assert!(
+            label.starts_with(MACHINE_READ) && label.contains("`os.getcwd`"),
+            "{label}"
+        );
     }
 
     #[test]

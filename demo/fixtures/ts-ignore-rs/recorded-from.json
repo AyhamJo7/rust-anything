@@ -21,8 +21,8 @@
     "LC_MESSAGES": null,
     "LANG": null
   },
-  "cases": 264,
-  "cases_hash": "97157f5c66e103d7",
+  "cases": 265,
+  "cases_hash": "f263436812912241",
   "coverage": {
     "lines": 4,
     "reached": 4,
@@ -35,7 +35,7 @@
       }
     ]
   },
-  "generated": 264,
+  "generated": 265,
   "dropped": 0,
   "inapplicable": 0,
   "explored": [],

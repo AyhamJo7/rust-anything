@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#loyiha-faolligi"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#litsenziya"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Loyihaning o'z kodini to'liq portlash ham maqsadga yeta olmasa, u buning o'rniga **asl dasturni qoldiring** deydi. Token narxi biz yozib olgan 32 ta agent portidan jamlanadi. [Javob qanday hisoblanadi](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) xuddi shu o'lchovni yozib olingan portlar asosida real tezlanish oralig'iga, har bir rejaning token narxiga va o'tish ulushiga aylantiradi. Faqat ref'lar, raqamlar va ochiq paket nomlari yuboriladi; funksiya va fayl nomlari kompyuteringizda qoladi. [Rustify](https://github.com/erkamyaman/rustify) ikkalasini ham Assess sahifasidan bajaradi.
+
+Qo‘llanmalar (inglizcha): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Bosqichma-bosqich qayta yozish](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Xarajat va tezlashuv](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl va boshqalar bilan taqqoslash](https://rustanything.ai/docs/compare/overview)
 
 ## Sinab ko'ring
 
@@ -360,12 +362,6 @@ Kod bazangizni Rust'ga ko'chiryapsizmi? Rust'ga migratsiya bo'yicha konsalting x
 Agar siz boshqacha aniq aytmasangiz, rust-anything'ga kiritish uchun ataylab yuborgan har qanday hissangiz hech qanday qo'shimcha shartlarsiz MIT ostida litsenziyalanadi.
 
 ## Hamjamiyat
-
-### Loyiha faolligi
-
-![Tanlab olingan GitHub yulduzlari va npm paketining kunlik yuklab olinishlari](assets/activity.svg)
-
-Har bir nuqta tanlab olingan paytda hali mavjud bo'lgan har minginchi GitHub yulduzining sanasini belgilaydi. Grafik yorliqlari chizilgan eng yuqori qiymatlarni ko'rsatadi. Ustunlar asosiy npm paketining kunlik yuklab olinishlarini sanaydi. CI va takroriy o'rnatishlar ham hisobga olinadi. [Sanali ma'lumotlar](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` bilan [Python va GitHub CLI yordamida yangilang](../scripts/readme-activity.py).
 
 ### Ishtirok eting
 
