@@ -338,6 +338,48 @@ fn next_at_a_repository_root_names_the_most_urgent_port() {
     assert_eq!(code, 2);
 }
 
+#[test]
+fn next_at_a_repository_root_names_the_failed_static_checks_of_a_lifted_unit() {
+    let (_scratch, root) = repo("lifted", &[("src/a.ts", ADD)]);
+    let dir = bridged(&root, "src/a.ts", "a-rs");
+    recorded_by_hand(&dir, ADD_CASE);
+    std::fs::create_dir_all(root.join("rust/app")).unwrap();
+    std::fs::write(
+        root.join("rust/app/rust-anything.json"),
+        json!({
+            "schema": "rust-anything/app@1", "name": "tool", "commands": ["go"], "lifted": true,
+            "units": [{
+                "name": "a", "crate": "a-rs", "path": "../a-rs", "commands": ["go"],
+                "switch": "RUST_ANYTHING_UNIT_A",
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let next = || json_of(&root, &["next", ".", "--json"]);
+    assert_eq!(next()["code"], "analyze");
+    let gated = |passed: bool, failed: &[&str]| {
+        state::save(
+            &dir,
+            state::LAST_GATE,
+            &json!({
+                "schema": state::schema("gate"), "port": state::port_version(&dir),
+                "at": "2026-12-19T10:00:00Z", "passed": passed, "failed": failed,
+            }),
+        );
+    };
+    gated(false, &["fmt"]);
+    let found = next();
+    assert_eq!(found["code"], "fix_gate", "{found}");
+    assert_eq!(found["argv"][1], "gate", "{found}");
+    assert!(
+        found["reason"].as_str().unwrap().contains("fix `fmt`"),
+        "{found}"
+    );
+    gated(true, &[]);
+    assert_eq!(next()["code"], "analyze");
+}
+
 const SHARE: &str = "export function share(total: number, parts: number): number {\n\
     \x20 if (parts < 1) throw new RangeError('parts must be 1 or more')\n\
     \x20 return total / parts\n}\n";
@@ -590,7 +632,21 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
     const MATCHES: &str = "Matches the original on everything tried";
     const NOT_RUN: &str = "The gate has not run for this version of the port";
 
+    log(
+        &root,
+        &[gate_entry(
+            "2026-12-18T10:00:00Z",
+            unit,
+            "earlier",
+            true,
+            &[],
+        )],
+    );
     let before = report();
+    assert!(
+        before.contains("the gate passed on 2026-12-18 for an earlier version of the port"),
+        "{before}"
+    );
     assert!(
         before.contains(NOT_RUN) && !before.contains(MATCHES),
         "{before}"
@@ -632,6 +688,61 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
     assert_eq!(saved["schema"], rust_anything::card::SCHEMA);
     assert_eq!(saved["checked"]["gate"], "current", "{saved:#}");
     assert_eq!(saved["data"]["supplied"], 2, "{saved:#}");
+
+    let (code, out, err) = run_in(
+        &root,
+        &["report", unit, "--min-ms", "5", "--node-arg=--no-warnings"],
+    );
+    assert_eq!(code, 0, "{out}\n{err}");
+    let custom = std::fs::read_to_string(&page).unwrap();
+    assert!(
+        custom.contains("Node arguments of its own")
+            && !custom.contains(MATCHES)
+            && !custom.contains(NOT_RUN),
+        "{custom}"
+    );
+
+    let mut drifted = gate.clone();
+    drifted["passed"] = false.into();
+    drifted["failed"] = json!(["held-out"]);
+    drifted["answer"] = "not_ready".into();
+    drifted["original"] = json!({ "recorded": 5, "asked": 5, "changed": 1, "unstable": 0 });
+    for c in drifted["checks"].as_array_mut().unwrap() {
+        if c["name"] == "held-out" {
+            c["passed"] = false.into();
+        }
+    }
+    state::save(&dir, state::LAST_GATE, &drifted);
+    let text = report();
+    assert!(
+        text.contains("Not ready. The original changed since it was recorded: 1 answer"),
+        "{text}"
+    );
+
+    let facts = dir.join(recording::RECORDED_FROM);
+    let baseline = dir.join(".rust-anything/tests.json");
+    let kept = [&facts, &baseline].map(|file| std::fs::read(file).unwrap());
+    let edit = |file: &Path, key: &str, value: Value| {
+        let mut json: Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        json[key] = value;
+        std::fs::write(file, json.to_string()).unwrap();
+    };
+    edit(&facts, "dropped", json!(2));
+    edit(&baseline, "dropped_accepted", json!(1));
+    let (code, _, err) = run_in(&root, &["report", unit, "--min-ms", "5"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("could not record 2"), "{err}");
+    edit(&baseline, "dropped_accepted", json!(2));
+    let text = report();
+    assert!(
+        text.contains("2 inputs that `record` could not record")
+            || text.contains("2 inputs that \\`record\\` could not record"),
+        "{text}"
+    );
+    for (file, kept) in [&facts, &baseline].into_iter().zip(kept) {
+        std::fs::write(file, kept).unwrap();
+    }
 
     let mut forged = gate.clone();
     for c in forged["claims"].as_array_mut().unwrap() {

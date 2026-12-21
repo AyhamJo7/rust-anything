@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="เวอร์ชันบน crates.io"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="เวอร์ชันบน npm"></a>
-<a href="#ความเคลื่อนไหวของโปรเจกต์"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="ดาวบน GitHub"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="ดาวบน GitHub"></a>
 <a href="#สัญญาอนุญาต"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="สัญญาอนุญาต MIT"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 ถ้าแม้แต่การพอร์ตโค้ดของโปรเจกต์เองทั้งหมดก็ยังไปไม่ถึงเป้า มันจะตอบว่า **เก็บต้นฉบับไว้** ค่า token รวบรวมจากการพอร์ตด้วยเอเจนต์ 32 ครั้งที่เราบันทึกไว้ [คำตอบคำนวณอย่างไร](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) เปลี่ยนการวัดเดียวกันนี้ให้เป็นช่วงความเร็วที่เพิ่มขึ้นแบบสมจริง พร้อมค่า token และอัตราผ่านของแต่ละแผน จากพอร์ตที่บันทึกไว้ ข้อมูลที่ส่งออกไปมีเพียง ref ตัวเลข และชื่อแพ็กเกจสาธารณะ ส่วนชื่อฟังก์ชันและชื่อไฟล์อยู่บนคอมพิวเตอร์ของคุณ [Rustify](https://github.com/erkamyaman/rustify) ทำได้ทั้งสองอย่างจากหน้า Assess
+
+คู่มือ (ภาษาอังกฤษ): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [เขียนใหม่ทีละขั้น](https://rustanything.ai/docs/migrate/incremental-rewrite) · [ค่าใช้จ่ายและความเร็วที่ได้](https://rustanything.ai/docs/migrate/cost-and-speedup) · [เทียบกับ PyO3, napi-rs, Hurl และอื่น ๆ](https://rustanything.ai/docs/compare/overview)
 
 ## ลองใช้งาน
 
@@ -363,12 +365,6 @@ rust-anything ทำงานบนเครื่องของคุณ ต�
 เว้นแต่คุณจะระบุไว้เป็นอย่างอื่นอย่างชัดเจน การมีส่วนร่วมใด ๆ ที่คุณตั้งใจส่งเพื่อรวมเข้าใน rust-anything จะอยู่ภายใต้สัญญาอนุญาต MIT โดยไม่มีข้อกำหนดหรือเงื่อนไขเพิ่มเติม
 
 ## ชุมชน
-
-### ความเคลื่อนไหวของโปรเจกต์
-
-![ดาว GitHub ที่สุ่มเก็บและยอดดาวน์โหลดรายวันของแพ็กเกจ npm](assets/activity.svg)
-
-แต่ละจุดแสดงวันที่ของดาว GitHub ทุก ๆ ดวงที่หนึ่งพันที่ยังอยู่ตอนสุ่มเก็บ ป้ายบนกราฟแสดงค่าสูงสุดที่พล็อตไว้ แท่งนับยอดดาวน์โหลดรายวันของแพ็กเกจ npm หลัก CI และการติดตั้งซ้ำก็นับด้วย [ข้อมูลพร้อมวันที่](assets/activity.csv) · [รีเฟรชด้วย Python และ GitHub CLI](../scripts/readme-activity.py) โดยใช้ `python3 scripts/readme-activity.py --refresh`
 
 ### มีส่วนร่วม
 

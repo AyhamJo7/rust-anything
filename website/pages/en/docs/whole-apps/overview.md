@@ -49,3 +49,5 @@ Only while both run side by side. The recordings check behavior at the app's edg
 ## A real one
 
 [json-server](/docs/real-world/json-server) went through every step: 514 recorded HTTP cases, a front door at 99.8% fallback, reads wired first (22.6% fallback), then every route (0%), and a lift to a pure Rust binary that passes 514/514.
+
+New to this? Start with [Incremental Rust rewrite](/docs/migrate/incremental-rewrite).

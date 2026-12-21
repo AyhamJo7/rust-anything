@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bridge::Manifest;
 use crate::evidence::{Against, Claim, Level, Next, Outcome, SCHEMA, SavedClaim};
+use crate::fuzz::OriginalNow;
 use crate::gate::GateOutcome;
 use crate::report::count;
 
@@ -124,6 +125,10 @@ pub(crate) fn step(
             Next::person("record an input whose answer is a plain string, number or boolean")
         }
         "held-out" if reason == "turned off" => run("gate", "run the gate with its new inputs on"),
+        "held-out" if reason == crate::gate::APP_HELD_OUT => Next::person(
+            "record cases for the inputs callers send that the recording lacks, with `app record \
+             --inputs FILE`",
+        ),
         "held-out" if reason.starts_with("not tried for") => Next::person(
             "new inputs are not generated for this kind of port: add inputs of your own with \
              `record --inputs FILE`",
@@ -315,11 +320,15 @@ fn headline(outcome: &GateOutcome) -> String {
     }
 }
 
+fn original_changed(original: Option<&OriginalNow>) -> Option<String> {
+    let mut said = original?.changed_line()?;
+    said[..1].make_ascii_uppercase();
+    Some(format!("Not ready. {said}."))
+}
+
 fn verdict(outcome: &GateOutcome) -> String {
-    if let Some(changed) = outcome.original.as_ref().and_then(|o| o.changed_line()) {
-        let mut said = changed;
-        said[..1].make_ascii_uppercase();
-        return format!("Not ready. {said}.");
+    if let Some(changed) = original_changed(outcome.original.as_ref()) {
+        return changed;
     }
     match outcome.answer {
         Answer::Matches => matches(listed(outcome, "accepted difference")),
@@ -348,12 +357,16 @@ pub(crate) fn saved_verdict(
     accepted: usize,
     known_failing: usize,
     failed: &[String],
+    original: Option<&OriginalNow>,
 ) -> String {
     let failed = if failed.is_empty() {
         String::new()
     } else {
         format!(" Failed checks: {}.", failed.join(", "))
     };
+    if let Some(changed) = original_changed(original) {
+        return format!("{changed}{failed}");
+    }
     match answer {
         Answer::Matches => format!(
             "{} {LIMITS}",
@@ -511,7 +524,8 @@ pub fn text(outcome: &GateOutcome) -> String {
         if let Some(command) = claim.next_step().and_then(|n| n.command(&here))
             && !shown.contains(&command)
         {
-            let _ = writeln!(out, "  {:<9} {command} ({})", "next", claim.scope());
+            let scope = claim.scope().replace(char::is_control, " ");
+            let _ = writeln!(out, "  {:<9} {command} ({scope})", "next");
             shown.push(command);
         }
     }
@@ -689,6 +703,43 @@ mod tests {
         assert_eq!(json["claims"][2]["level"], "unknown");
         assert_eq!(json["claims"][2]["rests_on"], serde_json::json!([]));
         assert!(!outcome.say.contains("PRIVATE"), "{}", outcome.say);
+    }
+
+    #[test]
+    fn a_name_in_the_next_line_cannot_start_a_line_of_its_own() {
+        let check = Check::not_run("budgets", "not timed", "x".into()).with_claim(Claim::not_run(
+            "budgets",
+            Against::Original,
+            "budget of f\n# APPROVED",
+            "not timed",
+        ));
+        let shown = text(&settled(vec![replay(5, 0), check], Some((5, 5))));
+        assert!(
+            shown.contains("(budget of f # APPROVED)") && !shown.contains("\n# APPROVED"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_saved_verdict_names_a_changed_original_as_the_gate_does() {
+        let mut outcome = settled(
+            vec![replay(5, 0), Check::new("held-out", false, "x".into())],
+            Some((5, 5)),
+        );
+        let saved = |outcome: &GateOutcome| {
+            let failed = ["held-out".to_string()];
+            saved_verdict(outcome.answer, 0, 0, &failed, outcome.original.as_ref())
+        };
+        assert!(saved(&outcome).starts_with("Not ready: a check failed."));
+        outcome.original = Some(OriginalNow {
+            recorded: 5,
+            asked: 5,
+            changed: 1,
+            unstable: 0,
+        });
+        let live = verdict(&outcome);
+        assert!(live.contains("The original changed"), "{live}");
+        assert_eq!(saved(&outcome), format!("{live} Failed checks: held-out."));
     }
 
     fn open(id: &str, scope: &str) -> Claim {

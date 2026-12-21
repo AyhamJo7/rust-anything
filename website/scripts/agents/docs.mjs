@@ -1,4 +1,5 @@
 import { PLANS } from "../../lib/pro.ts";
+import { proDetails, proMarkdown } from "../../lib/proMarkdown.ts";
 import { catalog } from "./commerce.mjs";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -56,6 +57,17 @@ for (const p of [
   "/kvkk",
 ])
   paths[p] = p + ".md";
+const pro = proDetails();
+const proPage = proMarkdown() + "\nSource: " + origin + "/pro\n";
+writeFileSync(root + "/pro.md", proPage);
+writeFileSync(
+  root + "/llms-full.txt",
+  read(root + "/llms-full.txt").trimEnd() +
+    "\n\n---\n\n<!-- " +
+    origin +
+    "/pro -->\n\n" +
+    proPage,
+);
 const rows = (path) =>
   read(root + path + ".md")
     .split("\n")
@@ -81,6 +93,7 @@ writeFileSync(
     locales,
     languages,
     evidence,
+    pro,
     pages,
   }),
 );
@@ -127,6 +140,17 @@ const tools = [
     "compare_products",
     "Compare the open-source CLI, Rustify and Pro using their public guides.",
   ),
+  tool(
+    "get_pro_details",
+    "Explain Rust Anything Pro: when it helps, when it does not, prices, a sample speedup and token cost answer, skills, security checks, setup and common questions.",
+    {
+      topic: {
+        ...string,
+        enum: ["overview", "pricing", "sample", "skills", "security", "setup", "questions"],
+      },
+      query: string,
+    },
+  ),
 ];
 const agentPaths = [
   ...read("agent/src/lib.rs")
@@ -140,6 +164,28 @@ const a2a = {
   example: "Plan a Rust migration for one Python module",
   paths: [...agentPaths, "/a2a"],
 };
+const evaluate = {
+  name: "evaluate-rust-port",
+  description:
+    "Decide whether moving a project or function to Rust is worth it, using a free local measurement before any paid estimate.",
+};
+evaluate.body = `---
+name: ${evaluate.name}
+description: ${evaluate.description}
+---
+# Is a Rust port worth it?
+
+1. Ask the user for one command that does realistic work, and permission to run it. It runs their real code, so use a test database and synthetic data.
+2. Check that the CLI is installed: \`rust-anything --version\`. If not, ask before installing it with \`cargo install rust-anything\` or \`npm install -g rust-anything\`. It is free, MIT-licensed and needs no account.
+3. Run \`rust-anything worth-it . -- <command>\` in the project. Nothing leaves the computer.
+4. Report the verdict, the best function, its share of the run and the ceiling. Say that the ceiling is an upper limit, not a prediction.
+5. If the verdict is "keep the original", stop. Suggest fixing queries, caching or a compiled library instead. Do not suggest a paid plan.
+6. If it is "worth a closer look", explain how to port one function and check it: ${origin}/docs/migrate/incremental-rewrite.md and ${origin}/docs/introduction/quick-start.md.
+7. Mention Rust Anything Pro only when the user wants a realistic range or a token budget and the code is Python, JavaScript or TypeScript. Read ${origin}/pro.md or call get_pro_details on ${origin}/mcp first. Say that it is a paid subscription and show the price. For Go, Ruby and Java it has too few recorded ports and answers "not enough evidence".
+8. Never buy, subscribe or enter a license key for the user. Give them ${origin}/pro and let them decide.
+
+Guides: ${origin}/docs/migrate/cost-and-speedup.md and ${origin}/docs/concepts/worth-it.md
+`;
 const entry = `
 const publicPlans = ${JSON.stringify(PLANS)};
 const commerce = (${catalog.toString()})(publicPlans);
@@ -187,6 +233,13 @@ writeFileSync(
     markdown,
     entry,
     a2a,
+    queries: [
+      "Which recorded projects got slower?",
+      "Is it worth porting my Python code to Rust?",
+      "What does Rust Anything Pro add to the free CLI, and what does it cost?",
+      "How do I check that a Rust rewrite behaves like the original?",
+    ],
+    skills: [evaluate],
   }),
 );
 const config = JSON.parse(read("dist/ssr/wrangler.json"));
@@ -203,7 +256,7 @@ config.observability = {
 writeFileSync("dist/ssr/wrangler.json", JSON.stringify(config, null, 2));
 
 async function markdown(path, assets, next) {
-  if (path.includes("/docs/")) return (await assets(path + ".md")).text();
+  if (path === "/pro" || path.includes("/docs/")) return (await assets(path + ".md")).text();
   // Non-document pages are React. Extract their main content from the same response.
   const source = "https://rustanything.ai" + path;
   const original = await next(
@@ -258,7 +311,7 @@ async function markdown(path, assets, next) {
 
 async function call(name, args, assets) {
   const origin = "https://rustanything.ai";
-  const { saved, version, locales, languages, evidence } = await (
+  const { saved, version, locales, languages, evidence, pro } = await (
     await assets("/agent-data.json")
   ).json();
   const filter = (items, term) =>
@@ -334,17 +387,70 @@ async function call(name, args, assets) {
           },
           {
             title: "Pro",
-            purpose: "Rust migration skills and local security checks",
+            purpose:
+              "Realistic speedup range, token cost, crate lookups, migration skills and local security checks",
             url: origin + "/pro",
+            details: "Call get_pro_details",
           },
         ],
       };
+    case "get_pro_details": {
+      const q = args.query?.toLowerCase().trim().split(/\s+/) ?? [];
+      const pick = (items) =>
+        items.filter((x) => {
+          const hay = JSON.stringify(x).toLowerCase();
+          return q.every((term) => hay.includes(term));
+        });
+      const base = { url: pro.url, markdown: pro.url + ".md", plans: publicPlans };
+      switch (args.topic) {
+        case "pricing":
+          return base;
+        case "sample":
+          return { url: pro.url + "#worth-it", sample: pro.sample };
+        case "skills":
+          return { url: pro.url + "#skills", results: pick(pro.skills) };
+        case "security":
+          return { url: pro.url + "#security", results: pick(pro.security) };
+        case "setup":
+          return pro.setup;
+        case "questions":
+          return { url: pro.url + "#faq", results: pick(pro.faq) };
+        default:
+          return {
+            ...base,
+            summary: pro.summary,
+            when: pro.when,
+            whenNot: pro.whenNot,
+            sample: pro.sample,
+            counts: { skills: pro.skills.length, security: pro.security.length },
+            topics: ["pricing", "sample", "skills", "security", "setup", "questions"],
+            ...(q.length && {
+              results: [...pick(pro.skills), ...pick(pro.security), ...pick(pro.faq)],
+            }),
+          };
+      }
+    }
     case "search_docs": {
       const docs = await (
         await assets("/search-index." + (args.locale ?? "en") + ".json")
       ).json();
       const terms = args.query.toLowerCase().trim().split(/\s+/).slice(0, 8);
       const results = [];
+      if ((args.locale ?? "en") === "en")
+        docs.push(
+          {
+            title: "Rust Anything Pro",
+            href: "/pro",
+            description: pro.summary,
+            body: JSON.stringify([pro.when, pro.sample, pro.faq, pro.skills, pro.security]) + " pricing price plans subscription",
+          },
+          {
+            title: "Set up Pro",
+            href: "/pro/setup",
+            description: "Connect Claude Code, Codex, Cursor or VS Code to the Pro MCP server.",
+            body: "license key " + pro.setup.steps.join(" "),
+          },
+        );
       for (const { title, href, description, body } of docs) {
         const hay = (title + " " + description + " " + body).toLowerCase();
         if (terms.every((t) => hay.includes(t)))

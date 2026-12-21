@@ -558,9 +558,10 @@ fn a_lone_error_path_without_a_literal_is_never_linked_by_a_failure_of_its_owner
     assert!(note.contains("bind a case"), "{note}");
 }
 
-/// A function `load` whose only raise reads its message from elsewhere, with a case that fails.
+/// A template with enough fixed text is linked by its anchored pattern; a concatenation is not
+/// read at all.
 #[test]
-fn a_statement_whose_message_is_not_a_plain_literal_is_not_linked() {
+fn a_template_with_enough_fixed_text_is_linked_and_a_concatenation_is_not_read() {
     let root = repo("errors", "unit-error-unreadable");
     put(
         &root,
@@ -588,17 +589,419 @@ fn a_statement_whose_message_is_not_a_plain_literal_is_not_linked() {
         ],
     );
     let (ledger, ev) = read(&root);
-    let mut checked = 0;
-    for o in ledger
+    let template = id_with(&ledger, "bad ${n}");
+    assert_matched(&ev, &template, "error-message", &["unit:rust/load-port:1"]);
+    let concatenation = id_with(&ledger, "'too' + 'big'");
+    let note = assert_uncovered(&ev, &concatenation).note.clone().unwrap();
+    assert!(note.contains("bind a case"), "{note}");
+}
+
+#[test]
+fn a_template_whose_fixed_parts_bracket_the_recorded_message_links_the_path() {
+    let root = repo("errors", "template-issue");
+    put(
+        &root,
+        "src/msg.ts",
+        "export function load(file: string, badKey: string): number {\n\
+         \x20 throw new Error(`Config ${file}: unknown key ${JSON.stringify(badKey)}. Use ignoreRules and ignorePaths.`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "msg-port",
+        "src/msg.ts",
+        vec![export_fn("load", "src/msg.ts", 1)],
+        vec![],
+        vec![],
+        &[
+            r#"{"fn":"load","args":["[CWD]/.unslop-anything/config.json","ignoreRule"],"error":"Config [CWD]/.unslop-anything/config.json: unknown key \"ignoreRule\". Use ignoreRules and ignorePaths."}"#,
+        ],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/msg.ts#load:throw");
+    assert_matched(&ev, &id, "error-message", &["unit:rust/msg-port:1"]);
+}
+
+#[test]
+fn a_template_is_anchored_so_extra_text_around_the_message_does_not_link_the_path() {
+    let root = repo("errors", "template-anchored");
+    put(
+        &root,
+        "src/msg.ts",
+        "export function load(file: string, badKey: string): number {\n\
+         \x20 throw new Error(`Config ${file}: unknown key ${JSON.stringify(badKey)}. Use ignoreRules and ignorePaths.`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "msg-port",
+        "src/msg.ts",
+        vec![export_fn("load", "src/msg.ts", 1)],
+        vec![],
+        vec![],
+        &[
+            r#"{"fn":"load","args":["[CWD]/.unslop-anything/config.json","ignoreRule"],"error":"before Config [CWD]/.unslop-anything/config.json: unknown key \"ignoreRule\". Use ignoreRules and ignorePaths. after"}"#,
+        ],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/msg.ts#load:throw");
+    assert_note(&ev, &id, "matches this template");
+}
+
+#[test]
+fn a_template_whose_type_the_failure_does_not_carry_is_not_linked() {
+    let root = repo("errors", "template-type");
+    put(
+        &root,
+        "src/code.ts",
+        "export function code(n: number): number {\n\
+         \x20 throw new RangeError(`bad code ${n} for input`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "code-port",
+        "src/code.ts",
+        vec![export_fn("code", "src/code.ts", 1)],
+        vec![],
+        vec![],
+        &[
+            r#"{"fn":"code","args":[-1],"error":{"name":"TypeError","message":"bad code -1 for input"}}"#,
+        ],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/code.ts#code:throw");
+    assert_note(&ev, &id, "and this type (`RangeError`)");
+}
+
+#[test]
+fn a_template_with_too_little_fixed_text_is_not_linked() {
+    let root = repo("errors", "template-thin");
+    put(
+        &root,
+        "src/pair.ts",
+        "export function pair(a: number, b: number): number {\n\
+         \x20 throw new Error(`${a}: ${b}`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "pair-port",
+        "src/pair.ts",
+        vec![export_fn("pair", "src/pair.ts", 1)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"pair","args":[1,2],"error":"1: 2"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/pair.ts#pair:throw");
+    assert_note(&ev, &id, "too little fixed text");
+}
+
+/// The ledger keeps the statement with its whitespace collapsed, while the message keeps the
+/// template's line break.
+#[test]
+fn a_template_written_over_two_lines_links_the_message_with_its_line_break() {
+    let root = repo("errors", "template-newline");
+    put(
+        &root,
+        "src/lines.ts",
+        "export function lines(n: number): number {\n\
+         \x20 throw new Error(`bad\n${n} end`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "lines-port",
+        "src/lines.ts",
+        vec![export_fn("lines", "src/lines.ts", 1)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"lines","args":[1],"error":"bad\n1 end"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/lines.ts#lines:throw");
+    assert_matched(&ev, &id, "error-message", &["unit:rust/lines-port:1"]);
+}
+
+/// An empty `${n}` leaves the two spaces around it next to each other.
+#[test]
+fn a_template_links_the_message_of_an_empty_interpolation() {
+    let root = repo("errors", "template-empty-hole");
+    put(
+        &root,
+        "src/hole.ts",
+        "export function hole(n: string): number {\n\
+         \x20 throw new Error(`bad ${n} end`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "hole-port",
+        "src/hole.ts",
+        vec![export_fn("hole", "src/hole.ts", 1)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"hole","args":[""],"error":"bad  end"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/hole.ts#hole:throw");
+    assert_matched(&ev, &id, "error-message", &["unit:rust/hole-port:1"]);
+}
+
+#[test]
+fn a_template_without_interpolation_links_its_message_over_two_lines() {
+    let root = repo("errors", "template-no-hole");
+    put(
+        &root,
+        "src/flat.ts",
+        "export function flat(n: number): number {\n\
+         \x20 throw new Error(`bad\nvalue`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "flat-port",
+        "src/flat.ts",
+        vec![export_fn("flat", "src/flat.ts", 1)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"flat","args":[1],"error":"bad\nvalue"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/flat.ts#flat:throw");
+    assert_matched(&ev, &id, "error-message", &["unit:rust/flat-port:1"]);
+}
+
+/// Without `${}` a template is a literal: like a quoted one, only its owner's paths compete.
+#[test]
+fn a_template_without_interpolation_competes_only_with_its_owner() {
+    let root = repo("errors", "template-no-hole-owner");
+    put(
+        &root,
+        "src/same.ts",
+        "function helper(n: number): number {\n\
+         \x20 if (n < 0) {\n\
+         \x20   throw new Error('bad value')\n\
+         \x20 }\n\
+         \x20 return n\n\
+         }\n\
+         export function outer(n: number): number {\n\
+         \x20 if (n > 9) {\n\
+         \x20   throw new Error(`bad value`)\n\
+         \x20 }\n\
+         \x20 return helper(n)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "same-port",
+        "src/same.ts",
+        vec![export_fn("outer", "src/same.ts", 7)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"outer","args":[10],"error":"bad value"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/same.ts#outer:throw");
+    assert_matched(&ev, &id, "error-message", &["unit:rust/same-port:1"]);
+}
+
+/// `helper` can write any message; `outer("")` fails through it with `bad  end`.
+#[test]
+fn a_template_with_too_little_fixed_text_still_competes() {
+    let root = repo("errors", "template-thin-rival");
+    put(
+        &root,
+        "src/thin.ts",
+        "function helper(prefix: string, suffix: string): number {\n\
+         \x20 throw new Error(`${prefix}${suffix}`)\n\
+         }\n\
+         export function outer(n: string): number {\n\
+         \x20 if (n !== '') {\n\
+         \x20   throw new Error(`bad ${n} end`)\n\
+         \x20 }\n\
+         \x20 return helper('bad ', ' end')\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "thin-port",
+        "src/thin.ts",
+        vec![export_fn("outer", "src/thin.ts", 4)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"outer","args":[""],"error":"bad  end"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/thin.ts#outer:throw");
+    assert_note(&ev, &id, "another error path");
+}
+
+/// The helper writes `bad\n1 end` without interpolation; `outer`'s own template never ran.
+#[test]
+fn a_multiline_helper_blocks_a_template_of_its_caller() {
+    let root = repo("errors", "template-multiline-rival");
+    put(
+        &root,
+        "src/rival.ts",
+        "function helper(n: number): number {\n\
+         \x20 if (n < 0) {\n\
+         \x20   throw new Error(`bad\n1 end`)\n\
+         \x20 }\n\
+         \x20 return n\n\
+         }\n\
+         export function outer(n: number): number {\n\
+         \x20 if (n > 9) {\n\
+         \x20   throw new Error(`bad ${n} end`)\n\
+         \x20 }\n\
+         \x20 return helper(n)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "rival-port",
+        "src/rival.ts",
+        vec![export_fn("outer", "src/rival.ts", 7)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"outer","args":[-1],"error":"bad\n1 end"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/rival.ts#outer:throw");
+    assert_note(&ev, &id, "another error path");
+}
+
+/// Node's own `cb is not a function`, thrown by a callee, fits `${name} is not ${kind}`.
+#[test]
+fn a_template_with_no_fixed_text_at_either_end_is_not_linked() {
+    let root = repo("errors", "template-floating");
+    put(
+        &root,
+        "src/kind.ts",
+        "export function kind(name: string, kind: string): number {\n\
+         \x20 throw new TypeError(`${name} is not ${kind}`)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "kind-port",
+        "src/kind.ts",
+        vec![export_fn("kind", "src/kind.ts", 1)],
+        vec![],
+        vec![],
+        &[
+            r#"{"fn":"kind","args":["cb","a function"],"error":{"name":"TypeError","message":"cb is not a function"}}"#,
+        ],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/kind.ts#kind:throw");
+    assert_note(&ev, &id, "neither starts nor ends with fixed text");
+}
+
+#[test]
+fn a_template_path_loses_to_any_other_path_that_could_produce_the_failure() {
+    let root = repo("errors", "template-broad");
+    put(
+        &root,
+        "src/codes.ts",
+        "function helper(n: number): number {\n\
+         \x20 if (n < 0) {\n\
+         \x20   throw new Error(`failed with code ${n}`)\n\
+         \x20 }\n\
+         \x20 return n\n\
+         }\n\
+         export function outer(n: number): number {\n\
+         \x20 if (n > 9) {\n\
+         \x20   throw new Error(`failed with code ${n}`)\n\
+         \x20 }\n\
+         \x20 return helper(n)\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "codes-port",
+        "src/codes.ts",
+        vec![export_fn("outer", "src/codes.ts", 7)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"outer","args":[-1],"error":"failed with code -1"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "src/codes.ts#outer:throw");
+    assert_note(&ev, &id, "another error path");
+}
+
+#[test]
+fn two_identical_template_paths_on_one_owner_are_never_told_apart() {
+    let root = repo("errors", "template-twins");
+    put(
+        &root,
+        "src/values.ts",
+        "export function check(n: number): number {\n\
+         \x20 if (n < 0) {\n\
+         \x20   throw new Error(`bad value ${n}`)\n\
+         \x20 }\n\
+         \x20 if (n > 9) {\n\
+         \x20   throw new Error(`bad value ${n}`)\n\
+         \x20 }\n\
+         \x20 return n\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "values-port",
+        "src/values.ts",
+        vec![export_fn("check", "src/values.ts", 1)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"check","args":[-1],"error":"bad value -1"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let first = ledger
         .obligations
         .iter()
-        .filter(|o| o.family == Family::ErrorPath)
-    {
-        let note = assert_uncovered(&ev, &o.id).note.clone().unwrap();
-        assert!(note.contains("bind a case"), "{}: {note}", o.id);
-        checked += 1;
+        .map(|o| o.id.clone())
+        .find(|id| id.ends_with("check:throw new Error(`bad value ${n}`)"))
+        .unwrap();
+    let second = format!("{first}~2");
+    for id in [first.as_str(), second.as_str()] {
+        assert_note(&ev, id, "another error path");
     }
-    assert!(checked >= 1, "no error path read in the ledger");
+    assert_eq!(
+        entry(&ev, "export:src/values.ts#check").state,
+        Link::Matched
+    );
+}
+
+#[test]
+fn a_template_rival_of_a_simple_path_is_ambiguous_even_when_its_text_differs() {
+    let root = repo("errors", "template-rival");
+    put(
+        &root,
+        "src/choose.ts",
+        "export function pick(n: number): number {\n\
+         \x20 if (n < 0) {\n\
+         \x20   throw new Error('bad value')\n\
+         \x20 }\n\
+         \x20 if (n > 9) {\n\
+         \x20   throw new Error(`${n} value`)\n\
+         \x20 }\n\
+         \x20 return n\n\
+         }\n",
+    );
+    unit_crate(
+        &root,
+        "choose-port",
+        "src/choose.ts",
+        vec![export_fn("pick", "src/choose.ts", 1)],
+        vec![],
+        vec![],
+        &[r#"{"fn":"pick","args":[-1],"error":"bad value"}"#],
+    );
+    let (ledger, ev) = read(&root);
+    let id = id_with(&ledger, "throw new Error('bad value')");
+    assert_note(&ev, &id, "same message as another error path of `pick`");
 }
 
 /// The source writes `'a\nb'` (a line feed once evaluated); the case records the four characters
@@ -1325,6 +1728,11 @@ fn a_command_and_a_flag_declared_in_two_files_are_not_told_apart() {
     let root = repo("ts-cli", "cli-twins");
     let text = std::fs::read_to_string(root.join("src/cli.ts")).unwrap();
     put(&root, "src/other.ts", &text);
+    put(
+        &root,
+        "rust/obligations-source.toml",
+        "include = [\"src/**\"]\n",
+    );
     cli_case(&root, "serve", &["serve", "--port", "9"], &[], None);
     let (ledger, ev) = read(&root);
     let count = |family: Family, name: &str| {
@@ -2999,6 +3407,11 @@ fn an_option_of_a_command_that_exists_twice_is_not_declared_for_the_other_one() 
     let root = repo("ts-cli", "cli-twins-scope");
     let text = std::fs::read_to_string(root.join("src/cli.ts")).unwrap();
     put(&root, "src/other.ts", &text);
+    put(
+        &root,
+        "rust/obligations-source.toml",
+        "include = [\"src/**\"]\n",
+    );
     // `--port` is an option of `serve`, not of `build`, in both files.
     cli_case(
         &root,

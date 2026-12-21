@@ -30,6 +30,14 @@ export default function Kvkk() {
         ]}
       />
       <DataUse
+        title="Pro, kurulum veya ödeme bağlantısına tıklama"
+        rows={[
+          ['Veri', "Bulunduğunuz sayfa ve bu bağlantılardan hangisine tıkladığınız. Yanında çerez, kimlik, IP adresi veya tarayıcı bilgisi kaydedilmez. Tarayıcınız izlenmek istemediğinizi bildiriyorsa hiçbir şey gönderilmez"],
+          ['Amaç', "Hangi sayfaların Pro'yu bulmaya yardım ettiğini saymak"],
+          ['Hukuki sebep', "Meşru menfaat (KVKK m. 5/2-f)"],
+        ]}
+      />
+      <DataUse
         title="Satıcı bekleme listesi"
         rows={[
           ['Veri', "E-posta adresi, isteğe bağlı not, kayıt zamanı"],

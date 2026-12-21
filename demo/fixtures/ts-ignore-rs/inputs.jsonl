@@ -43,3 +43,4 @@
 {"fn": "ignores", "args": [["*.log\r"], "x.log"]}
 {"fn": "ignores", "args": [["\ufeffa"], "a"]}
 {"fn": "ignores", "args": [["[/"], "a"]}
+{"fn": "ignores", "args": [["# [/"], "a"]}

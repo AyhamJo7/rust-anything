@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#project-activity"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Project-ஓட சொந்த code முழுசையும் port பண்ணாலும் target-ஐ அடைய முடியாதுன்னா, அது **original-ஐயே வச்சுக்குங்க**-னு சொல்லும். Token cost நாங்க record பண்ண 32 agent ports-ல இருந்து எடுத்தது. [பதில் எப்படி கணக்கிடப்படுது](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) அதே measurement-ஐ, record ஆன ports-ஐ வச்சு, ஒரு realistic speedup range-ஆவும் ஒவ்வொரு plan-ஓட token cost மற்றும் pass rate-ஆவும் மாத்தும். Refs, numbers, public package names மட்டும் தான் அனுப்பப்படும்; function மற்றும் file names உங்க computer-லயே இருக்கும். [Rustify](https://github.com/erkamyaman/rustify) ரெண்டையும் அதோட Assess page-ல செய்யும்.
+
+வழிகாட்டிகள் (ஆங்கிலம்): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [படிப்படியாக மீண்டும் எழுதுதல்](https://rustanything.ai/docs/migrate/incremental-rewrite) · [செலவும் வேகமும்](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl போன்றவற்றுடன் ஒப்பீடு](https://rustanything.ai/docs/compare/overview)
 
 ## முயற்சி பண்ணிப் பாருங்க
 
@@ -363,12 +365,6 @@ rust-anything உங்க machine-ல தான் run ஆகும். CLI, �
 நீங்க வெளிப்படையா வேற மாதிரி சொல்லாத வரை, rust-anything-ல சேர்க்க நீங்க வேண்டுமென்றே submit பண்ற எந்த contribution-உம் MIT license-ல, எந்த extra terms இல்லாம இருக்கும்.
 
 ## Community
-
-### Project activity
-
-![Sample பண்ண GitHub stars மற்றும் daily npm package downloads](assets/activity.svg)
-
-ஒவ்வொரு புள்ளியும், sample பண்ணப்போ இன்னும் இருக்கற ஒவ்வொரு ஆயிரமாவது GitHub star-ஓட தேதியைக் குறிக்கும். Chart labels plot பண்ண அதிகபட்ச values-ஐக் காட்டும். Bars main npm package-ஓட daily downloads-ஐ எண்ணும். CI மற்றும் repeat installs-உம் கணக்குல வரும். [தேதியுடன் data](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` மூலமா [Python மற்றும் GitHub CLI வச்சு refresh பண்ணுங்க](../scripts/readme-activity.py).
 
 ### பங்கேற்க
 

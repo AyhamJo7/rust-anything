@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io 버전"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm 버전"></a>
-<a href="#프로젝트-활동"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub 스타"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub 스타"></a>
 <a href="#라이선스"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT 라이선스"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 프로젝트 자체 코드를 모두 포팅해도 목표에 닿지 못하면 **원본을 유지하라**고 답합니다. 토큰 비용은 우리가 기록한 32개의 에이전트 포트를 모은 것입니다. [답을 어떻게 내는지](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it)는 같은 측정을 기록된 포트를 바탕으로 현실적인 속도 향상 범위와 각 계획의 토큰 비용 및 통과율로 바꿔 줍니다. 전송되는 것은 참조, 숫자, 공개 패키지 이름뿐이며, 함수 이름과 파일 이름은 여러분의 컴퓨터에 남습니다. [Rustify](https://github.com/erkamyaman/rustify)는 Assess 페이지에서 둘 다 해 줍니다.
+
+가이드(영어): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [단계별 재작성](https://rustanything.ai/docs/migrate/incremental-rewrite) · [비용과 속도 향상](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3, napi-rs, Hurl 등과 비교](https://rustanything.ai/docs/compare/overview)
 
 ## 직접 해 보기
 
@@ -363,12 +365,6 @@ rust-anything은 여러분의 컴퓨터에서 실행됩니다. CLI, 로컬 MCP �
 따로 명시하지 않는 한, rust-anything에 포함되도록 여러분이 의도적으로 제출한 모든 기여는 추가 조건 없이 MIT 라이선스를 따릅니다.
 
 ## 커뮤니티
-
-### 프로젝트 활동
-
-![샘플링한 GitHub 스타와 npm 패키지의 일일 다운로드 수](assets/activity.svg)
-
-각 점은 샘플링 시점에 남아 있는 GitHub 스타가 1,000개 늘 때마다의 날짜를 표시합니다. 차트 라벨은 그려진 값 중 가장 높은 값을 보여 줍니다. 막대는 메인 npm 패키지의 일일 다운로드 수입니다. CI와 반복 설치도 포함됩니다. [날짜별 데이터](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh`로 [Python과 GitHub CLI를 써서 새로 고침](../scripts/readme-activity.py).
 
 ### 참여하기
 

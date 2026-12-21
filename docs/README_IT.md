@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="Versione su crates.io"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="Versione su npm"></a>
-<a href="#attività-del-progetto"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="Stelle su GitHub"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="Stelle su GitHub"></a>
 <a href="#licenza"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="Licenza MIT"></a>
 </p>
 
@@ -79,6 +79,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 Quando nemmeno portare tutto il codice del progetto potrebbe raggiungere l'obiettivo, risponde **tieni l'originale**. Il costo in token è ricavato da 32 port fatti da agenti che abbiamo registrato. [Come si arriva alla risposta](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) trasforma la stessa misurazione in un intervallo realistico di accelerazione e nel costo in token e nel tasso di successo di ogni piano, a partire da port registrati. Vengono inviati solo riferimenti, numeri e nomi di pacchetti pubblici; i nomi di funzioni e file restano sul tuo computer. [Rustify](https://github.com/erkamyaman/rustify) fa entrambe le cose dalla sua pagina Assess.
+
+Guide (in inglese): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Riscrivere passo dopo passo](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Costo e accelerazione](https://rustanything.ai/docs/migrate/cost-and-speedup) · [Confronto con PyO3, napi-rs, Hurl e altri](https://rustanything.ai/docs/compare/overview)
 
 ## Provalo
 
@@ -363,12 +365,6 @@ Distribuito con licenza [MIT](../LICENSE-MIT). © [Erkam Yaman](https://github.c
 Salvo tua esplicita indicazione contraria, qualsiasi contributo che invii intenzionalmente per l'inclusione in rust-anything è concesso con licenza MIT, senza termini o condizioni aggiuntivi.
 
 ## Community
-
-### Attività del progetto
-
-![Stelle GitHub campionate e download giornalieri del pacchetto npm](assets/activity.svg)
-
-Ogni punto segna la data di ogni millesima stella GitHub ancora presente al momento del campionamento. Le etichette del grafico mostrano i valori più alti tracciati. Le barre contano i download giornalieri del pacchetto npm principale. Contano anche CI e installazioni ripetute. [Dati con date](assets/activity.csv) · [Aggiorna con Python e la GitHub CLI](../scripts/readme-activity.py) usando `python3 scripts/readme-activity.py --refresh`.
 
 ### Partecipa
 

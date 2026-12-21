@@ -154,7 +154,7 @@
       },
       {
         "title": "Barlamak",
-        "text": "`diff` ýazga alnan her ýagdaýy Rust-da gaýtadan işledýär we nirede tapawutlanýandygyny görkezýär. `gate` täze girişleri we kod barlaglaryny goşýar."
+        "text": "`diff` ýazga alnan her ýagdaýy Rust-da gaýtadan işledýär we nirede tapawutlanýandygyny görkezýär. `gate` kod barlaglaryny we goldanylýan portlar üçin täze girişleri goşýar."
       },
       {
         "title": "Lift",

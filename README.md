@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#project-activity"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -78,7 +78,9 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 
 When even porting all of the project's own code could not reach the target, it says **keep the original** instead. The token cost is pooled from 32 agent ports we recorded. [How the answer is worked out](https://rustanything.ai/docs/concepts/worth-it)
 
-[Pro](https://rustanything.ai/pro#worth-it) turns the same measurement into a realistic speedup range and the token cost and pass rate of each plan, from recorded ports. Only refs, numbers and public package names are sent; function and file names stay on your computer. [Rustify](https://github.com/erkamyaman/rustify) does both from its Assess page.
+[Compare a sample free and Pro assessment](https://rustanything.ai/pro#sample-answer). [Pro](https://rustanything.ai/pro#worth-it) turns the same measurement into a realistic speedup range and the token cost and pass rate of each plan, from recorded ports. Only refs, numbers and public package names are sent; function and file names stay on your computer. [Rustify](https://github.com/erkamyaman/rustify) does both from its Assess page.
+
+Guides: [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [Rewrite step by step](https://rustanything.ai/docs/migrate/incremental-rewrite) · [Cost and speedup](https://rustanything.ai/docs/migrate/cost-and-speedup) · [Compared with PyO3, napi-rs, Hurl and others](https://rustanything.ai/docs/compare/overview)
 
 ## Try it
 
@@ -363,12 +365,6 @@ Licensed under [MIT](./LICENSE-MIT). © [Erkam Yaman](https://github.com/erkamya
 Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in rust-anything is licensed under MIT, without any additional terms or conditions.
 
 ## Community
-
-### Project activity
-
-![Sampled GitHub stars and daily npm package downloads](docs/assets/activity.svg)
-
-Each dot marks the date of every thousandth GitHub star still present when sampled. The chart labels show the highest plotted values. The bars count daily downloads of the main npm package. CI and repeat installs count too. [Dated data](docs/assets/activity.csv) · [Refresh with Python and the GitHub CLI](scripts/readme-activity.py) using `python3 scripts/readme-activity.py --refresh`.
 
 ### Get involved
 

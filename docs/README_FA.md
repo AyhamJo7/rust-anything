@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="نسخه در crates.io"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="نسخه در npm"></a>
-<a href="#فعالیت-پروژه"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="ستاره‌های GitHub"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="ستاره‌های GitHub"></a>
 <a href="#مجوز"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="مجوز MIT"></a>
 </p>
 
@@ -81,6 +81,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 وقتی حتی پورت کردن همهٔ کد خود پروژه هم نتواند به هدف برسد، پاسخ **keep the original** (نسخهٔ اصلی را نگه دارید) است. هزینهٔ توکن از 32 پورت ایجنتی که ضبط کرده‌ایم به دست می‌آید. [پاسخ چگونه محاسبه می‌شود](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) همین اندازه‌گیری را به بازهٔ واقع‌بینانهٔ افزایش سرعت، همراه با هزینهٔ توکنی و نرخ موفقیت هر طرح، بر پایهٔ پورت‌های ضبط‌شده تبدیل می‌کند. فقط ref‌ها، اعداد و نام بسته‌های عمومی ارسال می‌شوند؛ نام تابع‌ها و فایل‌ها روی رایانهٔ شما می‌ماند. [Rustify](https://github.com/erkamyaman/rustify) هر دو را از صفحهٔ Assess خود انجام می‌دهد.
+
+راهنماها (انگلیسی): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [بازنویسی گام‌به‌گام](https://rustanything.ai/docs/migrate/incremental-rewrite) · [هزینه و افزایش سرعت](https://rustanything.ai/docs/migrate/cost-and-speedup) · [مقایسه با PyO3، napi-rs، Hurl و دیگران](https://rustanything.ai/docs/compare/overview)
 
 ## امتحان کنید
 
@@ -365,12 +367,6 @@ rust-anything روی دستگاه شما اجرا می‌شود. CLI، سرور 
 مگر اینکه صراحتاً خلاف آن را اعلام کنید، هر مشارکتی که عمداً برای گنجاندن در rust-anything ارسال می‌کنید تحت مجوز MIT و بدون هیچ شرط یا ضابطهٔ اضافی منتشر می‌شود.
 
 ## جامعه
-
-### فعالیت پروژه
-
-![نمونه‌ای از ستاره‌های GitHub و دانلودهای روزانهٔ بستهٔ npm](assets/activity.svg)
-
-هر نقطه تاریخ هر هزارمین ستارهٔ GitHub را نشان می‌دهد که هنگام نمونه‌برداری هنوز وجود داشت. برچسب‌های نمودار بالاترین مقدارهای رسم‌شده را نشان می‌دهند. ستون‌ها دانلودهای روزانهٔ بستهٔ اصلی npm را می‌شمارند. CI و نصب‌های تکراری هم شمرده می‌شوند. [داده‌های تاریخ‌دار](assets/activity.csv) · [به‌روزرسانی با Python و GitHub CLI](../scripts/readme-activity.py) با `python3 scripts/readme-activity.py --refresh`.
 
 ### مشارکت کنید
 

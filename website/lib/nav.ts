@@ -29,6 +29,19 @@ export const docsNav: NavGroup[] = [
     items: [{ title: 'Rustify for Mac', path: '/docs/guides/rustify' }],
   },
   {
+    key: 'migrate',
+    title: 'Migrate to Rust',
+    items: [
+      { title: 'From Python', path: '/docs/migrate/python-to-rust' },
+      { title: 'From TypeScript', path: '/docs/migrate/typescript-to-rust' },
+      { title: 'From Go', path: '/docs/migrate/go-to-rust' },
+      { title: 'Incremental rewrite', path: '/docs/migrate/incremental-rewrite' },
+      { title: 'Check CLI parity', path: '/docs/migrate/cli-parity' },
+      { title: 'Check HTTP parity', path: '/docs/migrate/http-server-parity' },
+      { title: 'Cost and speedup', path: '/docs/migrate/cost-and-speedup' },
+    ],
+  },
+  {
     key: 'concepts',
     title: 'Concepts',
     items: [
@@ -89,6 +102,18 @@ export const docsNav: NavGroup[] = [
     ],
   },
   {
+    key: 'compare',
+    title: 'Compare tools',
+    items: [
+      { title: 'Which tool do I need?', path: '/docs/compare/overview' },
+      { title: 'PyO3', path: '/docs/compare/pyo3' },
+      { title: 'napi-rs', path: '/docs/compare/napi-rs' },
+      { title: 'trycmd and snapbox', path: '/docs/compare/trycmd-snapbox' },
+      { title: 'Hurl', path: '/docs/compare/hurl' },
+      { title: 'GoReplay', path: '/docs/compare/goreplay' },
+    ],
+  },
+  {
     key: 'reference',
     title: 'Reference',
     items: [
@@ -116,6 +141,7 @@ export const docsNav: NavGroup[] = [
       { title: 'Status', path: '/docs/project/status' },
       { title: 'FAQ', path: '/docs/project/faq' },
       { title: 'Contributing', path: '/docs/project/contributing' },
+      { title: 'December 2026 bridge audit', path: '/docs/project/batch-2026-12' },
     ],
   },
 ]

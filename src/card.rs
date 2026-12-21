@@ -152,7 +152,11 @@ pub fn report(opts: &Options) -> Result<Card> {
     let verified = crate::recording::verify(
         &crate_dir,
         &manifest,
-        crate::recording::VerifyOptions::default(),
+        crate::recording::VerifyOptions {
+            accept_dropped: crate::gate::tests_baseline(&crate_dir)
+                .and_then(|b| b.dropped_accepted),
+            ..Default::default()
+        },
     );
     let out = opts
         .out
@@ -209,7 +213,14 @@ pub fn report(opts: &Options) -> Result<Card> {
         .iter()
         .map(|f| per_function.get(f).copied().unwrap_or(0))
         .sum();
-    let checked = checked::checked(&crate_dir, &manifest, &port, diff.total, &diff);
+    let checked = checked::checked(
+        &crate_dir,
+        &manifest,
+        &port,
+        diff.total,
+        &diff,
+        opts.node_args,
+    );
     let data = checked::data(&crate_dir, comparison.known_diffs)?;
     std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
     let card = Card {

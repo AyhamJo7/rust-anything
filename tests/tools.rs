@@ -20,7 +20,7 @@ fn cli_only(tool: &str, option: &str) -> bool {
                 option,
                 "junit_from" | "summary_file" | "base" | "accept_trust_changes"
             ))
-        || (tool == "analyze" && option == "out")
+        || (tool == "analyze" && matches!(option, "out" | "sarif"))
         || (tool == "map" && matches!(option, "write" | "check"))
         || (tool == "record" && option == "again")
         || (tool == "profile" && option == "hotpath")
@@ -30,7 +30,10 @@ fn cli_only(tool: &str, option: &str) -> bool {
         // The MCP server only reads: writing the registry is the person's decision.
         || (tool == "obligations" && matches!(option, "write" | "check"))
         || (tool == "obligations_check"
-            && matches!(option, "write" | "check" | "lang" | "evidence"))
+            && matches!(
+                option,
+                "write" | "check" | "lang" | "evidence" | "package" | "include" | "exclude"
+            ))
 }
 
 fn tools() -> Vec<Value> {

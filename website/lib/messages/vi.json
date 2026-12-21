@@ -154,7 +154,7 @@
       },
       {
         "title": "Kiểm tra",
-        "text": "`diff` phát lại mọi case đã ghi trên bản Rust và cho thấy chỗ khác nhau. `gate` thêm đầu vào mới và các kiểm tra mã."
+        "text": "`diff` phát lại mọi case đã ghi trên bản Rust và cho thấy chỗ khác nhau. `gate` thêm các kiểm tra mã và, với các bản chuyển được hỗ trợ, đầu vào mới."
       },
       {
         "title": "Lift",

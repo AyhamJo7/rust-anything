@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="الإصدار على crates.io"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="الإصدار على npm"></a>
-<a href="#نشاط-المشروع"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="نجوم GitHub"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="نجوم GitHub"></a>
 <a href="#الرخصة"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="رخصة MIT"></a>
 </p>
 
@@ -81,6 +81,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 عندما لا يمكن حتى لنقل كل الشيفرة الخاصة بالمشروع أن يبلغ الهدف، يقول **keep the original** (احتفظ بالأصل). تُحسب تكلفة التوكنات من 32 عملية نقل بالوكلاء سجّلناها. [كيف تُحسب الإجابة](https://rustanything.ai/docs/concepts/worth-it)
 
 يحوّل [Pro](https://rustanything.ai/pro#worth-it) القياس نفسه إلى نطاق واقعي للتسريع، مع تكلفة كل خطة بالتوكنات ونسبة نجاحها، استنادًا إلى عمليات نقل مسجّلة. لا يُرسل إلا المراجع والأرقام وأسماء الحزم العامة؛ أما أسماء الدوال والملفات فتبقى على حاسوبك. ويقوم [Rustify](https://github.com/erkamyaman/rustify) بالأمرين من صفحة Assess فيه.
+
+أدلة بالإنجليزية: [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [إعادة الكتابة خطوة بخطوة](https://rustanything.ai/docs/migrate/incremental-rewrite) · [التكلفة والتسريع](https://rustanything.ai/docs/migrate/cost-and-speedup) · [مقارنة مع PyO3 وnapi-rs وHurl وغيرها](https://rustanything.ai/docs/compare/overview)
 
 ## جربه
 
@@ -365,12 +367,6 @@ rust-anything app inspect trace-01 --status 404
 ما لم تصرّح صراحةً بخلاف ذلك، فإن أي مساهمة تقدّمها عمدًا لإدراجها في rust-anything تكون مرخّصة بموجب MIT، دون أي شروط أو أحكام إضافية.
 
 ## المجتمع
-
-### نشاط المشروع
-
-![عينات من نجوم GitHub والتنزيلات اليومية لحزمة npm](assets/activity.svg)
-
-تحدد كل نقطة تاريخ كل نجمة ألف على GitHub كانت لا تزال موجودة عند أخذ العينة. تُظهر تسميات المخطط أعلى القيم المرسومة. وتَعُدّ الأعمدة التنزيلات اليومية لحزمة npm الرئيسية. وتُحتسب CI وعمليات التثبيت المتكررة أيضًا. [البيانات مؤرّخة](assets/activity.csv) · [حدّثها باستخدام Python وGitHub CLI](../scripts/readme-activity.py) عبر `python3 scripts/readme-activity.py --refresh`.
 
 ### شارك
 

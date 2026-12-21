@@ -36,6 +36,19 @@ rust-anything app replay . --build "./app-go"       # does the rewrite do the sa
 
 The unit tools (`bridge`, `record`, `diff`, `gate`) and `lift` are Rust-specific.
 
+**Gating a Rust port written by hand.** When the port is a crate at `rust/` (next to
+`rust/app-cases`, with no `rust-anything.json` from `bridge`), `gate` on `rust/` or on the
+repository is its definition of done: fmt, clippy, cargo test, unsafe, lockfile, no stub in
+`src/` and no test removed since the last passing gate, then `app replay` of every recorded case
+against the port's build, then `obligations --check` when the repository keeps obligations under
+`rust/`. Give the build with `--build`, or let gate reuse the one the last full
+`app replay --build` that passed saved in `rust/.rust-anything/app-replay-build.json`:
+
+```sh
+rust-anything app replay . --build "rust/target/release/app"   # passes, and saves the build
+rust-anything gate .                                           # replays with the saved build
+```
+
 ### Side effects: email, webhooks and databases
 
 A rewrite can answer with the same JSON and still send an email twice or write different rows.
@@ -80,7 +93,8 @@ rust-anything app record . --effects http,smtp --effect-env WEBHOOK_URL=http-url
   Replay still checks that the build wrote the file in the cases where the original did, and in no
   others; the `-wal`, `-shm` and `-journal` files next to it are not compared. `app record` tries
   the dump on each file as it was before the case too, and refuses the setting when the command
-  never shows what changed (it prints something else, or only a count). Cases whose write it does
+  never shows what changed (it prints something else, only a count, or only the time). A dump over
+  64 MiB counts as failed, and a case recorded without a dump is still compared byte for byte. Cases whose write it does
   not show are named, since nothing compares what they wrote. A table the command leaves out is
   not compared either: print them all. `app replay` names the files it did not compare byte for
   byte, `--no-dumped` clears the setting, and the `cargo test` that `app lift` writes skips the
@@ -633,11 +647,14 @@ rust-anything app handoff . --build ./target/release/tcli    # both directions
 - Each recorded case that writes runs in the original and in the build. The recorded cases then
   read what is left, with the other program: the build reads the original's files (a rollout one
   command at a time), and the original reads the build's files (a rollback). Exit code, standard
-  output and standard error must be what the original answers to its own files.
-- Only pairs where the original's answer shows the write count. The output names the writes no
+  output, standard error and what reaches the sinks of `--effects` must be what the original
+  answers to its own files.
+- Only pairs where the original's answer shows the write count: it answers the same case another
+  way on the starting files. The output names the writes no
   recorded case reads back: nothing was checked for those.
 - The original writes and reads twice, more than a second apart, so a clock is a wildcard here too,
-  and a difference is reported only when it comes back in a second run from the start.
+  and a difference is reported only when it comes back in a second run from the start. One that
+  does not come back is left out of the count and named.
 - It exits 1 on a difference and stops with an error when nothing was handed over. It uses at most
   100 writes, 3,000 reads to find the pairs and 500 pairs, and says when it left some out.
 - It finds only what the recorded cases can show. A port that cannot read a negative number is

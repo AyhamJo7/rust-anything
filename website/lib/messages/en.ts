@@ -2,7 +2,7 @@ export const en = {
   meta: {
     title: 'Rewrite your whole app in Rust, piece by piece',
     description:
-      'Migrate your app to Rust piece by piece, checked against the original at every step. CLIs, servers and libraries in TypeScript/JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, PowerShell, C# and Swift.',
+      'Migrate Python, TypeScript, Go and more to Rust piece by piece. Rust Anything records the original and verifies the rewrite for CLIs, servers and libraries.',
   },
   ui: {
     docs: 'Docs',
@@ -126,11 +126,11 @@ export const en = {
     } as Record<string, string>,
   },
   hero: {
-    announce: 'Find missing test cases and print a migration report',
-    title1: 'Rewrite your app in Rust.',
-    title2: 'Check it against the original.',
+    announce: 'See a sample speedup estimate before you port',
+    title1: 'Port one function to Rust.',
+    title2: 'See what changed.',
     sub: 'Record real inputs and outputs, replay them against your Rust port and inspect every difference. Run the free CLI locally, with or without an agent.',
-    cta: 'Read the quick start',
+    cta: 'Start with the free CLI',
     source: 'Source on GitHub',
     discord: 'Join Discord',
     sourceLanguage: 'Source language',
@@ -169,7 +169,7 @@ export const en = {
       },
       {
         title: 'Verify',
-        text: '`diff` replays every recorded case against the Rust and shows where they differ. `gate` adds new inputs and code checks. `enable` refuses a port that differs on a recorded case or failed its last gate on the answers, unless you force it.',
+        text: '`diff` replays every recorded case against the Rust and shows where they differ. `gate` adds code checks and, for supported ports, new inputs. `enable` refuses a port that differs on a recorded case or failed its last gate on the answers, unless you force it. Differences you accepted do not count, and `--only` or `--partial` can still switch on the functions that match.',
       },
       {
         title: 'Lift',
@@ -320,7 +320,7 @@ export const en = {
     ],
     ctaTitle1: 'Try it on',
     ctaTitle2: 'your own slow code.',
-    ctaSub: 'Free and open source. Your original stays the judge, and you can switch a port back to it.',
+    ctaSub: 'Measure a function locally with the free, open-source CLI. Pro estimates how much faster your app could run and how many tokens the port could take.',
     ctaDocs: 'Read the docs',
     domainSponsor: 'Domain sponsor',
     peopleSponsors: 'Individual sponsors',

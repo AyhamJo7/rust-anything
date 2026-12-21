@@ -5,7 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
-use crate::effects::{EffectsConfig, Sinks};
+use crate::app::{Normalizers, compare_with};
+use crate::effects::{EffectsConfig, Sinks, dump_failure};
 
 const WAL: &str = "-wal";
 const COMPANIONS: [&str; 3] = [WAL, "-shm", "-journal"];
@@ -173,7 +174,30 @@ pub(crate) struct Probe {
     before: u64,
     after: u64,
     dump: String,
-    moved: bool,
+    earlier: Option<Vec<u8>>,
+}
+
+pub(crate) struct Seen<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) probes: &'a [Probe],
+    pub(crate) effects: &'a [u8],
+    pub(crate) unordered: bool,
+    pub(crate) wild: bool,
+}
+
+impl Seen<'_> {
+    fn moved(&self, norm: &Normalizers, probe: &Probe) -> Option<bool> {
+        let earlier = probe.earlier.as_ref()?;
+        let same = compare_with(
+            norm,
+            self.effects,
+            earlier,
+            false,
+            self.unordered,
+            self.wild,
+        );
+        Some(same.is_some())
+    }
 }
 
 pub(crate) fn probe(
@@ -181,9 +205,9 @@ pub(crate) fn probe(
     repo: &Path,
     sinks: &Sinks,
     written: &BTreeMap<PathBuf, Vec<u8>>,
-    before: &[Held],
-    after: &[Held],
+    (before, after): (&[Held], &[Held]),
     dump: &str,
+    as_effects: impl Fn(&str) -> Vec<u8>,
 ) -> Result<Vec<Probe>> {
     let mut probes = Vec::new();
     for (was, is) in before.iter().zip(after) {
@@ -200,7 +224,9 @@ pub(crate) fn probe(
             before: was.digest(),
             after: is.digest(),
             dump: dump.to_string(),
-            moved: earlier != dump,
+            earlier: dump_failure(earlier.as_bytes())
+                .is_none()
+                .then(|| as_effects(&earlier)),
         });
     }
     Ok(probes)
@@ -208,7 +234,8 @@ pub(crate) fn probe(
 
 pub(crate) fn judge(
     effects: Option<&EffectsConfig>,
-    cases: &[(&str, &[Probe])],
+    norm: &Normalizers,
+    cases: &[Seen],
 ) -> Result<Vec<Dumped>> {
     let Some(effects) = effects else {
         return Ok(Vec::new());
@@ -216,25 +243,32 @@ pub(crate) fn judge(
     let command = effects.db_dump.as_deref().unwrap_or_default();
     let mut out = Vec::new();
     for path in &effects.dumped {
-        let writes: Vec<(&str, &Probe)> = cases
+        let writes: Vec<(&Seen, &Probe, String)> = cases
             .iter()
-            .flat_map(|(name, probes)| probes.iter().map(move |p| (*name, p)))
+            .flat_map(|seen| seen.probes.iter().map(move |p| (seen, p)))
             .filter(|(_, p)| p.path == Path::new(path))
+            .map(|(seen, p)| (seen, p, norm.canonical(&norm.apply(&p.dump))))
             .collect();
-        if let Some((name, _)) = writes.iter().find(|(_, p)| !p.sqlite) {
+        if let Some((seen, ..)) = writes.iter().find(|(_, p, _)| !p.sqlite) {
             bail!(
-                "--dumped {path}: the file case {name} wrote is not a SQLite file. Leave out --dumped for it, and it is compared byte for byte. Nothing was written"
+                "--dumped {path}: the file case {} wrote is not a SQLite file. Leave out --dumped for it, and it is compared byte for byte. Nothing was written",
+                seen.name
             );
         }
         let unchanged: Vec<String> = writes
             .iter()
-            .filter(|(_, p)| {
-                !p.moved
-                    || writes.iter().any(|(_, other)| {
-                        other.before == p.before && other.after != p.after && other.dump == p.dump
-                    })
+            .filter(|(seen, p, dump)| {
+                let others = || {
+                    writes
+                        .iter()
+                        .filter(|(_, other, _)| other.before == p.before && other.after != p.after)
+                };
+                let shown = seen
+                    .moved(norm, p)
+                    .unwrap_or_else(|| others().any(|(_, _, other)| other != dump));
+                !shown || others().any(|(_, _, other)| other == dump)
             })
-            .map(|(name, _)| (*name).to_string())
+            .map(|(seen, ..)| seen.name.to_string())
             .collect();
         ensure!(
             writes.is_empty() || unchanged.len() < writes.len(),

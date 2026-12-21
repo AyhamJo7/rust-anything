@@ -365,3 +365,88 @@ fn the_setting_is_kept_until_it_is_cleared() {
     );
     std::fs::remove_dir_all(&repo).unwrap();
 }
+
+#[test]
+fn a_dump_that_only_works_after_the_write_has_to_show_the_rows() {
+    let Some(repo) = notes("created") else {
+        return;
+    };
+    std::fs::remove_file(repo.join("data/notes.db")).unwrap();
+    std::fs::write(repo.join("data/readme.txt"), "notes\n").unwrap();
+    let rows = "import sqlite3\nrows = sqlite3.connect('data/notes.db').execute('select * from notes').fetchall()\n";
+    std::fs::write(repo.join("ready.py"), format!("{rows}print('ready')\n")).unwrap();
+    std::fs::write(repo.join("rows.py"), format!("{rows}print(rows)\n")).unwrap();
+    let out = record(
+        &repo,
+        &["--db-dump", "python3 ready.py", "--dumped", "data/notes.db"],
+    );
+    let text = said(&out);
+    assert!(
+        !out.status.success() && text.contains("does not show what changed in data/notes.db"),
+        "{text}"
+    );
+    recorded(&record(
+        &repo,
+        &["--db-dump", "python3 rows.py", "--dumped", "data/notes.db"],
+    ));
+    assert_eq!(failing(&replay(&repo, "wrong.py")), both_notes("effects"));
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn a_dump_that_only_shows_the_time_is_refused() {
+    let Some(repo) = notes("time") else {
+        return;
+    };
+    std::fs::write(
+        repo.join("when.py"),
+        "import datetime\nprint(datetime.datetime.now().isoformat())\n",
+    )
+    .unwrap();
+    for options in [&["--normalize", "timestamps"][..], &[]] {
+        let dump = ["--db-dump", "python3 when.py", "--dumped", "data/notes.db"];
+        let out = record(&repo, &[&dump[..], options].concat());
+        let text = said(&out);
+        assert!(
+            !out.status.success() && text.contains("does not show what changed in data/notes.db"),
+            "{options:?}: {text}"
+        );
+    }
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn a_wrong_row_is_found_before_two_mebibytes_of_other_output() {
+    let Some(repo) = notes("large") else {
+        return;
+    };
+    std::fs::write(
+        repo.join("long.py"),
+        format!("{DUMP}for _ in range(2 << 14):\n    print('-' * 63)\n"),
+    )
+    .unwrap();
+    recorded(&record(
+        &repo,
+        &["--db-dump", "python3 long.py", "--dumped", "data/notes.db"],
+    ));
+    assert_eq!(failing(&replay(&repo, "wrong.py")), both_notes("effects"));
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn a_case_without_a_recorded_dump_is_still_compared_byte_for_byte() {
+    let Some(repo) = notes("undumped") else {
+        return;
+    };
+    recorded(&record(&repo, &[]));
+    let config = repo.join("rust/app-cases/rust-anything.json");
+    let mut saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    saved["effects"] = json!({ "db_dump": "python3 dump.py", "dumped": ["data/notes.db"] });
+    std::fs::write(&config, saved.to_string()).unwrap();
+    assert_eq!(
+        failing(&replay(&repo, "header.py")),
+        both_notes("file data/notes.db")
+    );
+    std::fs::remove_dir_all(&repo).unwrap();
+}

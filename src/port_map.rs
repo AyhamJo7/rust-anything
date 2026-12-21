@@ -86,6 +86,8 @@ pub struct Port {
     pub logged_gate: Option<crate::audit::LoggedGate>,
     #[serde(skip)]
     pub(crate) gate_failed_unbuilt: bool,
+    #[serde(skip)]
+    pub(crate) lifted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_bench: Option<LastBench>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -306,8 +308,10 @@ pub(crate) fn unfinished(root: &Path) -> Result<Unfinished> {
         std::fs::canonicalize(root).with_context(|| format!("reading {}", root.display()))?;
     let found = collect(&root, manifests(&root));
     let mut ports = found.ports;
-    ports.retain(|(dir, p)| {
-        stage(p) != Stage::GatePassed && crate::gate::lifted_into(dir).is_none()
+    ports.retain(|(_, p)| match stage(p) {
+        Stage::GatePassed => false,
+        Stage::GateFailed | Stage::LoggedFailed => true,
+        _ => !p.lifted,
     });
     ports.sort_by(|(_, a), (_, b)| {
         (stage(a).urgency(), &a.unit, &a.crate_dir).cmp(&(
@@ -437,7 +441,14 @@ fn port(
     );
     let standing =
         crate::confidence::standing(dir, m, &version, checked.cases, checked.ok(), verifier);
-    let last_diff = recording::last_diff(dir);
+    let newest: Option<serde_json::Value> = crate::state::load(dir, crate::state::LAST_DIFF);
+    let default: Option<DefaultDiff> = newest
+        .filter(|d| d["uses_default_receipt"] == true)
+        .and_then(|_| crate::state::load(dir, crate::state::DEFAULT_DIFF));
+    let last_diff = default
+        .as_ref()
+        .map(|d| (d.passed, d.total))
+        .or_else(|| recording::last_diff(dir));
     let last_gate: Option<LastGate> = crate::state::load(dir, crate::state::LAST_GATE);
     Port {
         unit: m.unit.clone(),
@@ -447,7 +458,8 @@ fn port(
         last_gate_status: last_gate.as_ref().map(|_| standing.gate),
         gate_failed_unbuilt: last_gate.as_ref().is_some_and(|g| !g.passed)
             && crate::state::load::<serde_json::Value>(dir, crate::state::LAST_GATE)
-                .is_some_and(|g| g["replay_id"].is_null()),
+                .is_some_and(|g| g["replay_id"].is_null() && !built(&g)),
+        lifted: crate::gate::lifted_into(dir).is_some(),
         last_change: crate::audit::last_switch(log, &logged_dir, &m.crate_name).cloned(),
         crate_dir,
         language: format!("{:?}", m.language).to_lowercase(),
@@ -463,7 +475,9 @@ fn port(
         can_enable: crate::enable::is_supported(m),
         files,
         last_diff,
-        last_diff_at: crate::state::load(dir, crate::state::LAST_DIFF),
+        last_diff_at: default
+            .map(|d| d.saved)
+            .or_else(|| crate::state::load(dir, crate::state::LAST_DIFF)),
         last_gate,
         last_bench: last_bench(dir),
         changed_upstream: recording::stale(dir, m),
@@ -473,6 +487,22 @@ fn port(
             .filter(|p| !recording::is_stale_problem(p))
             .collect(),
     }
+}
+
+fn built(gate: &serde_json::Value) -> bool {
+    gate["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| c["name"] == "build" && c["passed"] == true)
+}
+
+#[derive(serde::Deserialize)]
+struct DefaultDiff {
+    passed: usize,
+    total: usize,
+    #[serde(flatten)]
+    saved: Saved,
 }
 
 fn last_bench(dir: &Path) -> Option<LastBench> {
@@ -948,11 +978,11 @@ fn stage(p: &Port) -> Stage {
 
 fn matches_original(p: &Port) -> bool {
     let s = stage(p);
-    s == Stage::GatePassed
+    (s == Stage::GatePassed && !p.lifted)
         || (s.recorded() && current_diff(p).is_some_and(|(m, t)| t > 0 && m == t))
 }
 
-fn next_step(p: &Port) -> Option<String> {
+pub(crate) fn next_step(p: &Port) -> Option<String> {
     let c = crate::app::cli_path(&p.crate_dir);
     Some(match stage(p) {
         Stage::Untrusted | Stage::NotRecorded => {
@@ -1469,6 +1499,81 @@ mod tests {
     }
 
     #[test]
+    fn a_lifted_units_static_gate_is_not_a_match_with_the_original() {
+        let mut map = empty_map();
+        let lifted = Port {
+            lifted: true,
+            last_gate: Some(gate(true, &[], "now")),
+            ..sample_port("src/a.ts", "rust/a-rs")
+        };
+        map.ports = vec![lifted];
+        let text = markdown(&map);
+        assert!(text.contains("| Gate passed | 1 of 1 port |"), "{text}");
+        assert!(
+            text.contains("| Matching the original | 0 of 1 port |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_looser_diff_and_a_gate_with_node_arguments_leave_the_status_alone() {
+        let dir = crate::app::temp_dir("map-default-receipt").unwrap();
+        std::fs::write(
+            dir.join("lib.ts"),
+            "export function f(x: number) { return x }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join(CASES), "{\"fn\":\"f\",\"args\":[1],\"ok\":1}\n").unwrap();
+        let m: Manifest = serde_json::from_value(serde_json::json!({
+            "schema": crate::bridge::SCHEMA, "root": dir, "unit": "lib.ts",
+            "crate_name": "demo", "kind": "napi",
+            "exports": [{"name": "f", "file": "lib.ts", "line": 1, "params": [], "returns": "number", "is_async": false}],
+        }))
+        .unwrap();
+        recording::save_fingerprint(&dir, &m, None).unwrap();
+        let version = crate::state::port_version(&dir);
+        let save = |file: &str, mut value: serde_json::Value| {
+            value["port"] = version.clone().into();
+            crate::state::save(&dir, file, &value);
+        };
+        save(
+            crate::state::DEFAULT_DIFF,
+            serde_json::json!({"at": "2026-12-05T08:00:00Z", "passed": 0, "total": 1}),
+        );
+        save(
+            crate::state::LAST_DIFF,
+            serde_json::json!({
+                "at": "2026-12-06T08:00:00Z", "passed": 1, "total": 1, "uses_default_receipt": true,
+            }),
+        );
+        std::fs::write(
+            dir.join(".rust-anything/diff-history.jsonl"),
+            "{\"passed\":1,\"total\":1}\n",
+        )
+        .unwrap();
+        let gated = |built: bool| {
+            save(
+                crate::state::LAST_GATE,
+                serde_json::json!({
+                    "at": "2026-12-06T09:00:00Z", "passed": false, "failed": ["tests"],
+                    "replay_id": null, "checks": [{"name": "build", "passed": built}],
+                }),
+            );
+            port(&dir, &dir, &m, &[], || None)
+        };
+        let ran = gated(true);
+        let unbuilt = gated(false);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(ran.last_diff, Some((0, 1)));
+        assert_eq!(
+            ran.last_diff_at.as_ref().unwrap().at,
+            "2026-12-05T08:00:00Z"
+        );
+        assert_ne!(stage(&ran), Stage::GateFailed);
+        assert_eq!(stage(&unbuilt), Stage::GateFailed);
+    }
+
+    #[test]
     fn dropped_cases_a_passing_gate_accepted_do_not_make_the_recording_a_problem() {
         let dir = crate::app::temp_dir("map-accepted-dropped").unwrap();
         std::fs::write(
@@ -1648,6 +1753,7 @@ mod tests {
                 last_gate_status: None,
                 logged_gate: None,
                 gate_failed_unbuilt: false,
+                lifted: false,
                 last_bench: None,
                 changed_upstream: None,
                 recording_problems: Vec::new(),
@@ -1721,6 +1827,7 @@ mod tests {
             last_gate_status: None,
             logged_gate: None,
             gate_failed_unbuilt: false,
+            lifted: false,
             last_bench: None,
             changed_upstream: None,
             recording_problems: Vec::new(),

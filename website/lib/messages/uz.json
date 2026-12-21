@@ -154,7 +154,7 @@
       },
       {
         "title": "Tekshirish",
-        "text": "`diff` yozib olingan har bir holatni Rust'da qayta ishga tushiradi va qayerda farq qilishini ko'rsatadi. `gate` yangi kirishlar va kod tekshiruvlarini qo'shadi."
+        "text": "`diff` yozib olingan har bir holatni Rust'da qayta ishga tushiradi va qayerda farq qilishini ko'rsatadi. `gate` kod tekshiruvlarini va qo'llab-quvvatlanadigan portlar uchun yangi kirishlarni qo'shadi."
       },
       {
         "title": "Lift",

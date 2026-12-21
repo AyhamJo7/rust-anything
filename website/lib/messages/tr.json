@@ -154,7 +154,7 @@
       },
       {
         "title": "Kontrol et",
-        "text": "`diff` kaydedilen her vakayı Rust'a karşı yeniden oynatır ve nerede ayrıştıklarını gösterir. `gate` yeni girdiler ve kod kontrolleri ekler."
+        "text": "`diff` kaydedilen her vakayı Rust'a karşı yeniden oynatır ve nerede ayrıştıklarını gösterir. `gate` kod kontrolleri ve desteklenen portlar için yeni girdiler ekler."
       },
       {
         "title": "Lift",

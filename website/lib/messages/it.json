@@ -154,7 +154,7 @@
       },
       {
         "title": "Verifica",
-        "text": "`diff` riesegue ogni caso registrato sul Rust e mostra dove differiscono. `gate` aggiunge nuovi input e controlli sul codice."
+        "text": "`diff` riesegue ogni caso registrato sul Rust e mostra dove differiscono. `gate` aggiunge controlli sul codice e, per i port supportati, nuovi input."
       },
       {
         "title": "Lift",

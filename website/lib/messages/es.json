@@ -154,7 +154,7 @@
       },
       {
         "title": "Comprobar",
-        "text": "`diff` reproduce cada caso grabado contra el Rust y muestra dónde difieren. `gate` añade entradas nuevas y comprobaciones del código."
+        "text": "`diff` reproduce cada caso grabado contra el Rust y muestra dónde difieren. `gate` añade comprobaciones del código y, en los portes compatibles, entradas nuevas."
       },
       {
         "title": "Lift",

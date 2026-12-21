@@ -11,7 +11,7 @@
 <p align="center">
 <a href="https://crates.io/crates/rust-anything"><img src="https://img.shields.io/crates/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=crates.io" alt="crates.io version"></a>
 <a href="https://www.npmjs.com/package/rust-anything"><img src="https://img.shields.io/npm/v/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=npm" alt="npm version"></a>
-<a href="#تۈر-پائالىيىتى"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/erkamyaman/rust-anything/stargazers"><img src="https://img.shields.io/github/stars/erkamyaman/rust-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="#ئىجازەتنامە"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -81,6 +81,8 @@ at or above the 1.30x target. That is a ceiling: a real port lands below it.
 تۈرنىڭ ئۆز كودىنىڭ ھەممىسىنى كۆچۈرسىمۇ نىشانغا يەتكىلى بولمىسا، ئۇ بۇنىڭ ئورنىغا **ئەسلىي پروگراممىنى ساقلاڭ** دەيدۇ. token چىقىمى بىز خاتىرىلىگەن 32 ۋاكالەتچى كۆچۈرمىسىدىن يىغىلغان. [جاۋاب قانداق ھېسابلىنىدۇ](https://rustanything.ai/docs/concepts/worth-it)
 
 [Pro](https://rustanything.ai/pro#worth-it) ئوخشاش ئۆلچەشنى خاتىرىلەنگەن كۆچۈرمىلەرگە ئاساسەن رېئال تېزلىنىش دائىرىسىگە، ھەر بىر پىلاننىڭ token چىقىمى ۋە ئۆتۈش نىسبىتىگە ئايلاندۇرىدۇ. پەقەت ref لار، سانلار ۋە ئاممىۋى بوغچا ناملىرىلا ئەۋەتىلىدۇ؛ فۇنكسىيە ۋە ھۆججەت ناملىرى كومپيۇتېرىڭىزدا قالىدۇ. [Rustify](https://github.com/erkamyaman/rustify) ئىككىسىنى Assess بېتىدىن قىلىدۇ.
+
+قوللانمىلار (ئىنگلىزچە): [Python](https://rustanything.ai/docs/migrate/python-to-rust) · [TypeScript](https://rustanything.ai/docs/migrate/typescript-to-rust) · [Go](https://rustanything.ai/docs/migrate/go-to-rust) · [قەدەممۇقەدەم قايتا يېزىش](https://rustanything.ai/docs/migrate/incremental-rewrite) · [خىراجەت ۋە تېزلىنىش](https://rustanything.ai/docs/migrate/cost-and-speedup) · [PyO3، napi-rs، Hurl ۋە باشقىلار بىلەن سېلىشتۇرۇش](https://rustanything.ai/docs/compare/overview)
 
 ## سىناپ بېقىڭ
 
@@ -362,12 +364,6 @@ rust-anything سىزنىڭ كومپيۇتېرىڭىزدا ئىجرا بولىد�
 سىز باشقىچە ئېنىق بايان قىلمىسىڭىز، rust-anything قا قوشۇش ئۈچۈن قەستەن تاپشۇرغان ھەر قانداق تۆھپىڭىز ھېچقانداق قوشۇمچە شەرتسىز MIT بويىچە ئىجازەت بېرىلىدۇ.
 
 ## جەمئىيەت
-
-### تۈر پائالىيىتى
-
-![ئەۋرىشكە ئېلىنغان GitHub يۇلتۇزلىرى ۋە npm بوغچىسىنىڭ كۈندىلىك چۈشۈرۈلۈشى](assets/activity.svg)
-
-ھەر بىر چېكىت ئەۋرىشكە ئېلىنغاندا يەنىلا مەۋجۇت بولغان ھەر مىڭىنچى GitHub يۇلتۇزىنىڭ چېسلاسىنى بەلگىلەيدۇ. گرافىك بەلگىلىرى سىزىلغان ئەڭ يۇقىرى قىممەتلەرنى كۆرسىتىدۇ. ستونلار ئاساسلىق npm بوغچىسىنىڭ كۈندىلىك چۈشۈرۈلۈشىنى سانايدۇ. CI ۋە تەكرار ئورنىتىشلارمۇ سانىلىدۇ. [چېسلالىق سانلىق مەلۇمات](assets/activity.csv) · `python3 scripts/readme-activity.py --refresh` ئارقىلىق [Python ۋە GitHub CLI بىلەن يېڭىلاڭ](../scripts/readme-activity.py).
 
 ### قاتنىشىڭ
 

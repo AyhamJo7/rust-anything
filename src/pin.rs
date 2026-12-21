@@ -57,13 +57,13 @@ pub fn supported(m: &Manifest) -> bool {
 
 static PINNED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\bnew Date\b|\bDate\.now\b|\bDate\(|\bMath\.random\b|\btime\.time(_ns)?\(|\bfrom time import\b|\b(utc)?now\(|\btoday\(|\brandom\.|\bfrom random import\b",
+        r"\bnew Date\b|\bDate\.now\b|\bDate\(|\bMath\.random\b|\btime\.time(_ns)?\(|\bfrom time import\b|\b(utc)?now\(|\btoday\(|\brandom\.[a-z]|\bfrom random import[\s(]+[a-z*]",
     )
     .unwrap()
 });
 static NOT_PINNED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\bperformance\b|\bhrtime\b|\bcrypto\b|\buptime\b|\brandomUUID\b|\bgetRandomValues\b|\breadFile|\bfetch\(|\bmonotonic|\bperf_counter|\bprocess_time|\bthread_time|\bclock_gettime|\burandom\b|\bgetrandom\b|\bSystemRandom\b|\bsecrets\b|\buuid|\btempfile\b|\bopen\(",
+        r"\bperformance\b|\bhrtime\b|\bcrypto\b|\buptime\b|\brandomUUID\b|\bgetRandomValues\b|\breadFile|\bfetch\(|\bmonotonic|\bperf_counter|\bprocess_time|\bthread_time|\bclock_gettime|\burandom\b|\bgetrandom\b|\bSystemRandom\b|\bRandom\(\s*\)|\bsecrets\b|\buuid|\btempfile\b|\bopen\(",
     )
     .unwrap()
 });
@@ -504,6 +504,32 @@ mod tests {
             Some(Pin::default()),
             "the setting still reads"
         );
+    }
+
+    #[test]
+    fn a_pin_is_not_suggested_for_a_generator_of_the_originals_own() {
+        let dir = crate::app::temp_dir("pin-own-generator").unwrap();
+        let settles = |text: &str| {
+            std::fs::write(dir.join("unit.py"), text).unwrap();
+            let m: Manifest = serde_json::from_value(serde_json::json!({
+                "schema": crate::bridge::SCHEMA, "root": dir, "unit": "unit.py",
+                "language": "python", "kind": "pyo3", "crate_name": "u",
+                "exports": [{"name": "f", "file": "unit.py", "line": 1, "params": [], "returns": "float", "is_async": false}],
+            }))
+            .unwrap();
+            would_settle(&dir, &m)
+        };
+        let module = settles("import random\ndef f():\n    return random.random()\n");
+        let named = settles("from random import choice\ndef f():\n    return choice([1, 2])\n");
+        let own = settles("import random\ndef f():\n    return random.Random().random()\n");
+        let imported =
+            settles("from random import Random\ndef f():\n    return Random().random()\n");
+        let both = settles(
+            "import random\nr = random.Random()\ndef f():\n    return r.random() + random.random()\n",
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((module, named), (true, true));
+        assert_eq!((own, imported, both), (false, false, false));
     }
 
     #[test]

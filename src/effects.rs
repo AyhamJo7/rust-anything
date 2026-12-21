@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 pub const EXT: &str = "effects";
 
+pub(crate) fn has_dump(effects: &[u8]) -> bool {
+    String::from_utf8_lossy(effects).lines().any(|l| l == "db")
+}
+
 /// The `--db-dump` failure a case's effects text records, if it does: the dump did not run, so
 /// the text holds no database state to compare.
 pub fn dump_failure(effects: &[u8]) -> Option<String> {
@@ -22,6 +26,7 @@ pub fn dump_failure(effects: &[u8]) -> Option<String> {
         .map(str::to_string)
 }
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_DUMP: usize = 64 << 20;
 const SETTLE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -472,7 +477,9 @@ impl Sinks {
 
     pub(crate) fn dump(&self, cwd: &Path, repo: &Path) -> Option<String> {
         let cmd = self.config.db_dump.as_ref()?;
-        Some(match shell(cmd, cwd, repo, &self.env()) {
+        let mut command = shell_command(cmd, cwd, repo, &self.env());
+        let dumped = crate::process::whole_output(&mut command, crate::process::QUICK, MAX_DUMP);
+        Some(match dumped {
             Ok(out) => {
                 let mut text = dump_text(&out.stdout);
                 if !out.status.success() {
@@ -729,6 +736,13 @@ fn shell(
     repo: &Path,
     env: &[(String, String)],
 ) -> Result<crate::process::Output> {
+    crate::process::output(
+        &mut shell_command(cmd, cwd, repo, env),
+        crate::process::QUICK,
+    )
+}
+
+fn shell_command(cmd: &str, cwd: &Path, repo: &Path, env: &[(String, String)]) -> Command {
     let cmd = with_repo_scripts(cmd, repo);
     #[cfg(windows)]
     let mut c = {
@@ -748,7 +762,7 @@ fn shell(
     c.current_dir(cwd)
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(std::process::Stdio::null());
-    crate::process::output(&mut c, crate::process::QUICK)
+    c
 }
 
 fn listen<F>(

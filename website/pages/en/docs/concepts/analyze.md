@@ -24,12 +24,41 @@ rust-anything profile <repo> -- node bench.mjs      # or: python3 bench.py, ruby
 ```sh
 rust-anything analyze <repo> -o plan.md        # for people
 rust-anything analyze <repo> --json            # for agents: schema rust-anything/analyze@1
+rust-anything analyze <repo> --sarif           # migration advisories for code scanning
 rust-anything analyze <repo> --whole-app       # plus entry points, shape, dependencies, decisions
 ```
 
 `analyze` lists units, the port order, risks with `file:line`, the bridge per unit, how well each dependency maps to a crate, and `start_here`: the best first ports. `--whole-app` adds the app's shape (CLI, server or library) and entry points, every dependency (imported or declared) with its crate, pieces (units that import each other move together) and numbered decisions with a recommended answer. See [Port a whole app](/docs/whole-apps/overview).
 
 A function whose only side effect is logging is still ported, and its unit's notes (`notes` in `--json`, also in the MCP `analyze` result and in `bridge`'s notes) warn about it by name. A Python function that logs through `logging` (`logging.info(...)` and the other level calls, or a logger from `logging.getLogger(...)`, including a module-level `logger = logging.getLogger(__name__)`) gets: "`parse_config` logs through `logging`: the port's log lines won't reach Python's logging handlers unless you forward them." A Python `warnings.warn(...)` gets a stronger note, since a project running with `-W error` (or a warnings filter set to `"error"`) turns the warning into an exception. A TS/JS `process.emitWarning(...)` gets the same kind of note: `process.on('warning')` listeners never see the port's call, and under `--throw-deprecation` a `DeprecationWarning` is thrown as an uncaught exception. Anything else such a function does that the recording cannot see (printing to standard error, `console.warn`, reading the environment, global state) still keeps it in the original, as before.
+
+### Publish migration advisories in code scanning
+
+`analyze --sarif` exports the sampled risk locations as SARIF 2.1.0. Every result is a note for
+planning a port, not a defect. The report contains repository-relative locations and risk counts,
+but no source snippets or recorded values. Outside a Git work tree, or when Git is not installed,
+locations are relative to the analyzed folder without a warning. When Git is present but cannot
+read the folder's place in its repository, `analyze` warns and uses analyzed-folder-relative
+locations. `--sarif` cannot be combined with `--json` or `--whole-app`.
+
+Keep a category when more than one SARIF producer uploads results:
+
+```yaml
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+steps:
+- uses: actions/checkout@v4
+- run: npm install -g rust-anything
+- name: Export Rust migration advisories
+  run: rust-anything analyze . --sarif --out rust-anything.sarif
+- name: Upload Rust migration advisories
+  uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: rust-anything.sarif
+    category: rust-anything-analyze
+```
 
 <!-- include: docs/how-it-works.md#what-analyze-looks-at -->
 

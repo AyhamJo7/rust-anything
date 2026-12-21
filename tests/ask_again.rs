@@ -303,6 +303,19 @@ fn each_changed_case_says_which_answer_the_port_gives() {
     let said = unit.run(&["gate"], 1);
     assert!(!said.contains("the original changed"), "{said}");
     assert!(said.contains("Differs from the original."), "{said}");
+
+    unit.run(&["diff", "--write-known-failures"], 0);
+    let listed = unit.run(&["gate", "--accept-known-failures", "2"], 0);
+    assert!(
+        listed.contains("the original gives the recorded answer to all"),
+        "{listed}"
+    );
+    fold(&unit, FOLD_2);
+    let said = unit.run(&["gate"], 1);
+    assert!(
+        line(&said, "FAIL  held-out").contains("the original changed since it was recorded"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -361,6 +374,20 @@ fn a_drift_run_never_clears_a_stale_recording() {
     let drift = unit.json(&["drift", "--json"], 1);
     assert!(drift["changed"].as_u64().unwrap() > 0, "{drift}");
     assert_eq!(unit.recording(), before);
+}
+
+#[test]
+fn a_recording_made_from_another_module_is_asked_there_again() {
+    if !common::have("node") {
+        return;
+    }
+    let source = "export function fee(cents: number): number {\n  return cents + 1\n}\n";
+    let unit = node_unit("module", source, &[], 20);
+    let built = unit.repo.join("built.js");
+    std::fs::write(&built, "export const fee = (cents) => cents + 2\n").unwrap();
+    unit.run(&["record", "--module", built.to_str().unwrap()], 0);
+    let said = unit.run(&["drift"], 0);
+    assert!(said.starts_with("No recorded answer changed"), "{said}");
 }
 
 #[test]

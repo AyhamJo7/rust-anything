@@ -37,7 +37,7 @@ pub fn ignores(patterns: Vec<String>, path: String) -> Result<bool, String> {
     builder.case_insensitive(true).map_err(error)?;
     for pattern in &patterns {
         let cut_short = pattern.ends_with('\\') && !pattern.ends_with("\\\\");
-        if !cut_short && !pattern.trim().is_empty() {
+        if !cut_short && !pattern.trim().is_empty() && !pattern.starts_with('#') {
             let _ = builder.add_line(None, &in_crate_syntax(pattern)?);
         }
     }
@@ -55,14 +55,4 @@ pub fn ignores(patterns: Vec<String>, path: String) -> Result<bool, String> {
         .match_indices('/')
         .any(|(end, _)| rules.matched(&path[..end], true).is_ignore());
     Ok(in_ignored_folder || (!path.ends_with('/') && rules.matched(&path, false).is_ignore()))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn letter_case_does_not_matter() {
-        let ignores = |path: &str| super::ignores(vec!["Foo.TXT".into()], path.into());
-        assert_eq!(ignores("foo.txt"), Ok(true));
-        assert_eq!(ignores("foo.md"), Ok(false));
-    }
 }
